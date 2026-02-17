@@ -62,6 +62,7 @@ main.py               -- Quick demo (solves a single small key with dashboard pl
 requirements.txt      -- Python dependencies
 REPORT.md             -- Technical report with all results
 PAPER.md              -- Full academic paper with theoretical analysis and references
+CONCLUSIONS.md        -- Conclusions, proofs, and future research directions
 README.md             -- This file
 ```
 
@@ -300,6 +301,14 @@ results, while amplification_rate has minimal impact.
 - **Small curves for Pollard's rho**: Since Pollard's rho on secp256k1
   requires ~2^128 group operations, we test on small elliptic curves
   (group orders 1K-8K) where collisions are observable.
+
+## Conclusions and Future Research
+
+See `CONCLUSIONS.md` for a complete synthesis of:
+
+- **What we proved**: ONN walk superiority, tunneling dominance, wall-clock overhead, Teske anomaly
+- **What we did not prove**: No practical cryptographic impact, no scaling beyond 4K
+- **Future research directions**: Hardware ONN, tunneling-only walk, scale barrier, lattice applications
 
 ## References
 

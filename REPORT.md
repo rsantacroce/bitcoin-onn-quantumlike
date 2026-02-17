@@ -367,7 +367,42 @@ hyperparameter sweep (Experiment 6) finding that high temperature dominates.
 11. **See PAPER.md** for the full academic paper with theoretical
     analysis and references.
 
-### 6. Project Structure
+### 6. Next Steps and Future Research
+
+The most immediately actionable research directions emerging from
+these 13 experiments:
+
+1. **Hardware ONN walk function** — Close the 15x wall-clock overhead
+   gap identified in Experiment 11 via FPGA or photonic Kuramoto
+   oscillator implementation.
+
+2. **Tunneling-only optimized walk** — The ablation (Experiment 13)
+   proved tunneling alone outperforms the full system.  Engineer a
+   simplified partition function that retains the L-factor advantage
+   with minimal computational overhead.
+
+3. **Scale barrier investigation** — Determine whether the ONN
+   advantage (concentrated at n = 2K–4K) extends to larger group
+   orders with properly scaled parameters.
+
+4. **Formal mixing time analysis** — Prove rigorously why Kuramoto
+   dynamics produce lower-autocorrelation walks on elliptic curve
+   groups.
+
+5. **Teske anomaly characterization** — Investigate the minimum group
+   order for the negation map to reach its theoretical L ≈ 1.29.
+
+6. **Generalization to other DLP settings** — Test ONN walk functions
+   on GF(p)*, pairing-friendly curves, and hash collision search.
+
+See **CONCLUSIONS.md** for the complete synthesis of what this project
+proves, what it does not prove, and detailed research direction
+descriptions with open questions.
+
+See **PAPER.md Section 9** for the academic treatment of future
+research directions with full theoretical context.
+
+### 7. Project Structure
 
 ```
 bitcoin-onn-quantumlike/
@@ -384,7 +419,7 @@ bitcoin-onn-quantumlike/
   PAPER.md              -- Full academic paper
 ```
 
-### 7. Running Experiments
+### 8. Running Experiments
 
 ```bash
 pip install -r requirements.txt

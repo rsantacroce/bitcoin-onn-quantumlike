@@ -924,6 +924,145 @@ thirteen experiments.  Our findings:
    security impact (~1.3-2.8 bits) is cryptographically negligible
    but the computational mechanisms are scientifically valuable.
 
+### 8.1 The One-Sentence Thesis
+
+Quantum-inspired oscillatory neural networks produce measurably
+superior random walk functions for Pollard's rho (L ≈ 2.0 vs 3–5
+for hash walks), with the advantage driven primarily by tunneling
+dynamics, but practical realization requires hardware acceleration
+to overcome the 15x software overhead — making photonic/analog ONN
+implementation the critical open problem.
+
+---
+
+## 9. Future Research Directions
+
+The findings from our thirteen experiments open several promising
+avenues for deeper investigation, organized by estimated impact.
+
+### 9.1 Hardware ONN Implementation (FPGA / Photonic)
+
+The entire practical thesis hinges on whether hardware can close
+the 15x per-operation overhead gap identified in Experiment 11.
+Current electronic OIM demonstrations include 1,968-node ring
+oscillator circuits (Moy et al., 2022), 1,440-oscillator CMOS
+chips (Graber & Hofmann, 2024), and 4-node VO_2 oscillators
+converging in 5 cycles with 98% ground-state accuracy (Chou et al.,
+2019).  Photonic ONN architectures could compute Kuramoto coupling
+in O(1) time using optical interference.
+
+**Open question**: Can analog/photonic Kuramoto oscillators achieve
+sub-microsecond walk steps while preserving the L-factor advantage?
+If hardware reduces per-operation cost from 46 μs to <3 μs, the
+ONN walk becomes strictly superior to hash-based walks in both
+operation count and wall-clock time.
+
+### 9.2 Tunneling-Only Optimized Walk Function
+
+The ablation study (Experiment 13) proved that tunneling alone
+(90% success, 635 iterations) outperforms the full QNN system
+(80%, 1,356 iterations).  This motivates engineering a simplified
+"tunneling walk" partition function that strips out coupling,
+decoherence, and amplification — retaining the quality advantage
+while dramatically reducing computational overhead.
+
+**Open question**: What is the optimal tunneling probability
+distribution as a function of group order?  Can it be derived
+analytically from the Kuramoto model's Lyapunov structure?  A
+simplified walk function could potentially close the overhead gap
+even in software, making the advantage immediately practical.
+
+### 9.3 Scale Barrier Analysis
+
+All walks fail at group orders n ≥ 16K within 100K iterations
+(Experiment 12), and the ONN advantage window is concentrated at
+n = 2K–4K.  Understanding whether this is a fundamental limitation
+or a parameter-scaling issue is the most important open empirical
+question.
+
+**Open question**: Does the ONN advantage survive if we scale
+parameters (oscillator count, coupling topology, iteration budget)
+proportionally with √n?  If the advantage extends to n > 100K,
+it becomes relevant to real cryptanalytic workloads.
+
+### 9.4 Formal Theory of ONN Walks on Elliptic Curve Groups
+
+A rigorous mathematical treatment connecting Kuramoto dynamics to
+random walk mixing times on elliptic curve groups would elevate our
+empirical findings to provable statements.  The connection to
+expander graph theory (through the coupling matrix's spectral gap)
+and the Lyapunov function's gradient structure may yield tight
+bounds on cycle length distributions.
+
+**Open question**: Can we prove that ONN walks achieve faster mixing
+than hash-partition walks on specific curve families?  What is the
+optimal coupling topology for a given group structure?
+
+### 9.5 Mechanism Interference and Phase Transitions
+
+The destructive interference between coupling and decoherence at
+14-bit scale (Experiment 13) is analogous to decoherence in open
+quantum systems.  A deeper investigation could reveal whether a
+critical group order threshold exists where the full QNN system
+outperforms ablated versions — potentially exhibiting phase-transition
+behavior similar to the Kuramoto synchronization transition at K_c.
+
+**Open question**: Is there a phase boundary in the (group_order,
+coupling_strength, decoherence_rate) space where mechanism
+interference transitions from destructive to constructive?  This
+has implications for the general design of multi-component
+bio-inspired algorithms.
+
+### 9.6 Teske Walk Small-Order Anomaly
+
+Our Teske implementation shows L-factors of 20–97 at group orders
+1K–8K, far above the theoretical ~1.29 expected asymptotically
+(Experiments 9, 12).  This anomaly is not documented in the existing
+Pollard's rho literature and warrants independent investigation.
+
+**Open question**: What is the minimum group order for Teske's
+negation map to provide its theoretical √2 speedup?  Can the
+crossover point be derived from the group's algebraic structure
+or the cycle length distribution of the underlying random mapping?
+
+### 9.7 Generalization to Other DLP Settings
+
+The ONN walk function could be applied to DLP in multiplicative
+groups GF(p)*, pairing-friendly curves (BN, BLS), and other cyclic
+groups where Pollard's rho is the best generic attack.  The walk
+improvement also transfers to hash function collision search,
+meet-in-the-middle attacks, and multi-user DLP settings.
+
+**Open question**: Is the ONN walk advantage curve-family-dependent,
+or does it generalize?  If the Kuramoto mixing quality is intrinsic
+to the coupling dynamics rather than the group structure, it would
+represent a universal improvement to all collision-based cryptanalysis.
+
+### 9.8 Lattice-Based Cryptanalysis
+
+Post-quantum cryptography relies on lattice problems (SVP, CVP).
+ONN dynamics could potentially drive random walks or sieving
+algorithms in lattice spaces, with coupling topology encoding the
+lattice geometry.
+
+**Open question**: Can oscillator coupling topology encode lattice
+structure to accelerate algorithms like the General Number Field
+Sieve or lattice-based sieving?  This would extend the ONN computing
+paradigm from group-based to lattice-based cryptanalysis.
+
+### 9.9 Hybrid Classical-Quantum Preprocessing
+
+Near-term quantum computers will be resource-constrained, requiring
+~2,330 logical qubits for secp256k1 ECDLP (Roetteler et al., 2017).
+ONN-generated walk distributions could provide high-quality starting
+configurations that reduce the quantum circuit depth needed for
+period-finding.
+
+**Open question**: Can ONN-generated walk distributions reduce the
+number of qubits or T-gate count needed for quantum period-finding?
+Even modest reductions could move practical quantum cryptanalysis
+closer by years.
+
 ---
 
 ## References
