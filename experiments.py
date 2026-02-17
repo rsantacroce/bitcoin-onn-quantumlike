@@ -18,6 +18,7 @@ import matplotlib.pyplot as plt
 from secp256k1 import Secp256k1
 from quantum_onn import QuantumLikeConfig, QuantumLikeONNECDLP, _cached_eval
 from classical_onn import ClassicalONNConfig, ClassicalONNECDLP
+from ising_onn import IsingONNConfig, IsingONNECDLP
 
 
 # ============================================================================
@@ -680,6 +681,137 @@ def test_hyperparam_sweep(key_bits=14, trials=5, max_iters=5000):
 
 
 # ============================================================================
+# Experiment 7: Ising Machine Comparison
+# ============================================================================
+
+def test_ising_comparison(key_sizes=None, max_iters=10_000, trials=3):
+    """
+    Four-way comparison: Random vs Classical ONN vs Quantum-like ONN vs Ising Machine.
+
+    Tests whether the Ising machine's adaptive Hamiltonian learning and
+    simulated bifurcation dynamics provide any advantage over the other methods.
+    """
+    if key_sizes is None:
+        key_sizes = [12, 14, 16, 20]
+
+    print("=" * 70)
+    print("EXPERIMENT 7: Ising Machine Comparison (Four-Way)")
+    print("=" * 70)
+
+    methods = ("random", "classical_onn", "quantum_onn", "ising")
+    results = {m: {b: [] for b in key_sizes} for m in methods}
+
+    for bits in key_sizes:
+        print(f"\n--- {bits}-bit keys ({trials} trials) ---")
+
+        for trial in range(trials):
+            test_key = random.randint(1, 2**bits - 1)
+            _, pub = Secp256k1.generate_keypair(test_key)
+
+            # --- Random search ---
+            _cached_eval.cache_clear()
+            iters_r = random_search_baseline(pub, bits, max_iters)
+            results["random"][bits].append(iters_r)
+
+            # --- Classical ONN ---
+            _cached_eval.cache_clear()
+            c_config = ClassicalONNConfig(
+                num_oscillators=bits,
+                coupling_strength=0.3,
+                noise_sigma=0.05,
+                samples_per_step=50,
+            )
+            c_solver = ClassicalONNECDLP(pub, c_config)
+            c_result = c_solver.solve(max_iterations=max_iters, verbose=False)
+            iters_c = c_solver.iteration if c_result else max_iters
+            results["classical_onn"][bits].append(iters_c)
+
+            # --- Quantum-like ONN ---
+            _cached_eval.cache_clear()
+            q_config = QuantumLikeConfig(
+                num_qubits=bits,
+                superposition_degree=0.5,
+                entanglement_strength=0.3,
+                tunneling_temperature=1.5,
+                tunneling_probability=0.2,
+                decoherence_rate=0.1,
+                samples_per_step=50,
+                amplification_rate=0.01,
+            )
+            q_solver = QuantumLikeONNECDLP(pub, q_config)
+            q_result = q_solver.solve(max_iterations=max_iters, verbose=False)
+            iters_q = q_solver.iteration if q_result else max_iters
+            results["quantum_onn"][bits].append(iters_q)
+
+            # --- Ising machine ---
+            _cached_eval.cache_clear()
+            i_config = IsingONNConfig(
+                num_spins=bits,
+                pump_rate=1.5,
+                kerr_coefficient=0.01,
+                coupling_scale=0.5,
+                field_scale=0.3,
+                noise_strength=0.1,
+                samples_per_step=50,
+                memory_size=20,
+                learning_interval=50,
+                restart_interval=500,
+                pump_schedule="linear",
+            )
+            i_solver = IsingONNECDLP(pub, i_config)
+            i_result = i_solver.solve(max_iterations=max_iters, verbose=False)
+            iters_i = i_solver.iteration if i_result else max_iters
+            results["ising"][bits].append(iters_i)
+
+            print(
+                f"  trial {trial+1}: random={iters_r:6d}  "
+                f"classical={iters_c:6d}  quantum={iters_q:6d}  "
+                f"ising={iters_i:6d}"
+            )
+
+    # Aggregate
+    avg = {m: [np.mean(results[m][b]) for b in key_sizes] for m in methods}
+
+    # Summary table
+    print(f"\n{'=' * 70}")
+    print("SUMMARY (Average Iterations)")
+    print(f"{'=' * 70}")
+    header = f"{'Bits':>6s}  {'Random':>10s}  {'ClassicalONN':>12s}  {'QuantumONN':>12s}  {'Ising':>10s}"
+    print(header)
+    print("-" * len(header))
+    for i, bits in enumerate(key_sizes):
+        print(
+            f"{bits:6d}  {avg['random'][i]:10.0f}  {avg['classical_onn'][i]:12.0f}  "
+            f"{avg['quantum_onn'][i]:12.0f}  {avg['ising'][i]:10.0f}"
+        )
+
+    # Plot
+    fig, ax = plt.subplots(figsize=(10, 6))
+    styles = {
+        "random": ("o-", "Random Search"),
+        "classical_onn": ("s-", "Classical ONN"),
+        "quantum_onn": ("^-", "Quantum-like ONN"),
+        "ising": ("D-", "Ising Machine (SB)"),
+    }
+    for m, (style, label) in styles.items():
+        ax.semilogy(key_sizes, avg[m], style, label=label, linewidth=2, markersize=8)
+
+    ax.set_xlabel("Key Size (bits)", fontsize=12)
+    ax.set_ylabel("Iterations to Solution", fontsize=12)
+    ax.set_title("Four-Way Comparison: Random vs Classical vs Quantum-like vs Ising",
+                 fontsize=13)
+    ax.legend(fontsize=11)
+    ax.grid(True, alpha=0.3, which="both")
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/ising_comparison.png",
+                dpi=200)
+    print(f"\nSaved ising_comparison.png")
+    plt.close(fig)
+
+    return results
+
+
+# ============================================================================
 # CLI entry point
 # ============================================================================
 
@@ -713,4 +845,8 @@ if __name__ == "__main__":
 
     if experiment in ("6", "hyperparam", "sweep", "all"):
         test_hyperparam_sweep()
+        print()
+
+    if experiment in ("7", "ising", "all"):
+        test_ising_comparison()
         print()
