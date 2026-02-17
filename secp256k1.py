@@ -1,8 +1,9 @@
 """
 Secp256k1 Elliptic Curve Implementation
 
-Pure Python implementation of the secp256k1 curve used in Bitcoin.
-Provides point arithmetic and scalar multiplication needed for ECDLP evaluation.
+Provides a unified interface for secp256k1 operations.
+Uses fastecdsa (C-based) when available for ~15x speedup,
+falls back to pure Python implementation otherwise.
 
 Curve: y^2 = x^3 + 7  (mod p)
 """
@@ -13,6 +14,19 @@ from typing import Optional, Tuple
 # Type alias for elliptic curve points (None = point at infinity)
 Point = Optional[Tuple[int, int]]
 
+# ---------------------------------------------------------------------------
+# Try to use fastecdsa for performance
+# ---------------------------------------------------------------------------
+
+try:
+    from fastecdsa.curve import secp256k1 as _curve
+    from fastecdsa.point import Point as _FPoint
+
+    _FAST = True
+    _G = _curve.G
+except ImportError:
+    _FAST = False
+
 
 class Secp256k1:
     """
@@ -20,6 +34,10 @@ class Secp256k1:
 
     All arithmetic is done mod p (field) or mod n (scalar/order).
     Uses affine coordinates with the point at infinity represented as None.
+
+    If fastecdsa is installed, scalar_mult_g uses the C implementation
+    (~15x faster than pure Python).  All other methods remain available
+    for educational purposes.
     """
 
     # Field prime
@@ -39,6 +57,13 @@ class Secp256k1:
     # Cofactor
     h = 1
 
+    # Whether fast backend is available
+    fast = _FAST
+
+    # ------------------------------------------------------------------
+    # Pure Python helpers (always available)
+    # ------------------------------------------------------------------
+
     @classmethod
     def is_on_curve(cls, point: Point) -> bool:
         """Check if a point lies on the curve."""
@@ -56,15 +81,7 @@ class Secp256k1:
 
     @classmethod
     def point_add(cls, P: Point, Q: Point) -> Point:
-        """
-        Add two points on the curve.
-
-        Handles:
-        - Identity (point at infinity)
-        - Point doubling (P == Q)
-        - Inverse points (P + (-P) = O)
-        - General addition
-        """
+        """Add two points on the curve (pure Python)."""
         if P is None:
             return Q
         if Q is None:
@@ -73,24 +90,19 @@ class Secp256k1:
         x1, y1 = P
         x2, y2 = Q
 
-        # P + (-P) = O (point at infinity)
         if x1 == x2 and (y1 + y2) % cls.p == 0:
             return None
 
         if x1 == x2 and y1 == y2:
-            # Point doubling
             num = (3 * x1 * x1 + cls.a) % cls.p
             den = (2 * y1) % cls.p
         else:
-            # General addition
             num = (y2 - y1) % cls.p
             den = (x2 - x1) % cls.p
 
         lam = (num * cls._mod_inv(den, cls.p)) % cls.p
-
         x3 = (lam * lam - x1 - x2) % cls.p
         y3 = (lam * (x1 - x3) - y1) % cls.p
-
         return (x3, y3)
 
     @classmethod
@@ -103,15 +115,9 @@ class Secp256k1:
 
     @classmethod
     def scalar_mult(cls, k: int, P: Point) -> Point:
-        """
-        Scalar multiplication using double-and-add.
-
-        Computes k * P where k is a positive integer.
-        Time complexity: O(log k) point operations.
-        """
+        """Scalar multiplication using double-and-add (pure Python)."""
         if k == 0 or P is None:
             return None
-
         k = k % cls.n
         if k == 0:
             return None
@@ -127,9 +133,12 @@ class Secp256k1:
 
         return result
 
-    # ----- Precomputed table for fast k*G -----
+    # ------------------------------------------------------------------
+    # Fast k*G  (fastecdsa when available, precomputed table otherwise)
+    # ------------------------------------------------------------------
+
     _g_table_built = False
-    _g_table: dict = {}  # {k: point} for small k, plus powers of 2
+    _g_table: dict = {}
 
     @classmethod
     def _ensure_g_table(cls) -> None:
@@ -146,9 +155,10 @@ class Secp256k1:
     @classmethod
     def scalar_mult_g(cls, k: int) -> Point:
         """
-        Fast scalar multiplication k*G using precomputed table.
+        Compute k * G (generator point).
 
-        About 2x faster than generic scalar_mult for the generator point.
+        Uses fastecdsa C library when available (~15x faster).
+        Falls back to precomputed-table pure Python otherwise.
         """
         if k == 0:
             return None
@@ -156,8 +166,12 @@ class Secp256k1:
         if k == 0:
             return None
 
-        cls._ensure_g_table()
+        if _FAST:
+            result = k * _G
+            return (result.x, result.y)
 
+        # Fallback: precomputed table
+        cls._ensure_g_table()
         result: Point = None
         i = 0
         while k > 0:
@@ -167,6 +181,10 @@ class Secp256k1:
             i += 1
         return result
 
+    # ------------------------------------------------------------------
+    # Convenience
+    # ------------------------------------------------------------------
+
     @classmethod
     def generator(cls) -> Point:
         """Return the generator point G."""
@@ -174,19 +192,9 @@ class Secp256k1:
 
     @classmethod
     def generate_keypair(cls, private_key: Optional[int] = None) -> Tuple[int, Point]:
-        """
-        Generate a keypair.
-
-        Args:
-            private_key: If provided, use this as the private key.
-                         Otherwise would need a random source (not implemented here).
-
-        Returns:
-            (private_key, public_key_point)
-        """
+        """Generate a keypair from a given private key."""
         if private_key is None:
             raise ValueError("Random key generation not implemented; provide a private key.")
-
         if not (1 <= private_key < cls.n):
             raise ValueError(f"Private key must be in [1, n-1]")
 
@@ -198,7 +206,6 @@ class Secp256k1:
         """Serialize a public key point to bytes."""
         if point is None:
             raise ValueError("Cannot serialize point at infinity")
-
         x, y = point
         if compressed:
             prefix = b'\x02' if y % 2 == 0 else b'\x03'
