@@ -542,6 +542,144 @@ def test_three_way(key_sizes=None, max_iters=10_000, trials=3):
 
 
 # ============================================================================
+# Experiment 6: Hyperparameter Grid Search
+# ============================================================================
+
+def test_hyperparam_sweep(key_bits=14, trials=5, max_iters=5000):
+    """
+    Systematic grid search over key hyperparameters.
+
+    Sweeps: entanglement_strength, tunneling_temperature, amplification_rate,
+    decoherence_rate, and ecdlp_aware flag.
+
+    Reports success rate and mean iterations for each combination.
+    """
+    print("=" * 70)
+    print("EXPERIMENT 6: Hyperparameter Grid Search")
+    print(f"  key_bits={key_bits}  trials={trials}  max_iters={max_iters}")
+    print("=" * 70)
+
+    param_grid = {
+        "entanglement_strength": [0.1, 0.3, 0.6],
+        "tunneling_temperature": [0.5, 1.0, 1.5],
+        "amplification_rate": [0.0, 0.01, 0.05],
+        "decoherence_rate": [0.02, 0.1, 0.2],
+    }
+
+    # Generate test keys once (shared across all configs)
+    test_cases = []
+    for _ in range(trials):
+        k = random.randint(1, 2**key_bits - 1)
+        _, pub = Secp256k1.generate_keypair(k)
+        test_cases.append((k, pub))
+
+    results_rows = []  # (params_dict, success_rate, avg_iters)
+
+    from itertools import product
+
+    keys = list(param_grid.keys())
+    combos = list(product(*[param_grid[k] for k in keys]))
+    print(f"  Total combinations: {len(combos)}")
+    print()
+
+    for idx, combo in enumerate(combos):
+        params = dict(zip(keys, combo))
+
+        successes = 0
+        iter_list = []
+
+        for test_key, pub in test_cases:
+            _cached_eval.cache_clear()
+
+            config = QuantumLikeConfig(
+                num_qubits=key_bits,
+                superposition_degree=0.5,
+                entanglement_strength=params["entanglement_strength"],
+                tunneling_temperature=params["tunneling_temperature"],
+                tunneling_probability=0.2,
+                decoherence_rate=params["decoherence_rate"],
+                samples_per_step=50,
+                amplification_rate=params["amplification_rate"],
+            )
+            solver = QuantumLikeONNECDLP(pub, config)
+            result = solver.solve(max_iterations=max_iters, verbose=False)
+
+            if result == test_key:
+                successes += 1
+                iter_list.append(solver.iteration)
+
+        rate = successes / trials
+        avg_it = np.mean(iter_list) if iter_list else max_iters
+        results_rows.append((params, rate, avg_it))
+
+        if (idx + 1) % 10 == 0 or rate == 1.0:
+            print(
+                f"  [{idx+1:3d}/{len(combos)}] "
+                f"ent={params['entanglement_strength']:.1f} "
+                f"T={params['tunneling_temperature']:.1f} "
+                f"amp={params['amplification_rate']:.2f} "
+                f"dec={params['decoherence_rate']:.2f} "
+                f"=> success={rate:.0%} avg_iters={avg_it:.0f}"
+            )
+
+    # Sort by (success_rate DESC, avg_iters ASC)
+    results_rows.sort(key=lambda r: (-r[1], r[2]))
+
+    print(f"\n{'=' * 70}")
+    print("TOP 10 CONFIGURATIONS")
+    print(f"{'=' * 70}")
+    for i, (params, rate, avg_it) in enumerate(results_rows[:10]):
+        print(
+            f"  #{i+1}: success={rate:.0%}  avg_iters={avg_it:6.0f}  "
+            f"ent={params['entanglement_strength']:.1f} "
+            f"T={params['tunneling_temperature']:.1f} "
+            f"amp={params['amplification_rate']:.2f} "
+            f"dec={params['decoherence_rate']:.2f}"
+        )
+
+    # Heatmap: entanglement vs tunneling_temperature (averaged over other params)
+    ent_vals = sorted(set(r[0]["entanglement_strength"] for r in results_rows))
+    temp_vals = sorted(set(r[0]["tunneling_temperature"] for r in results_rows))
+
+    heatmap = np.zeros((len(ent_vals), len(temp_vals)))
+    counts = np.zeros_like(heatmap)
+
+    for params, rate, avg_it in results_rows:
+        ei = ent_vals.index(params["entanglement_strength"])
+        ti = temp_vals.index(params["tunneling_temperature"])
+        heatmap[ei, ti] += rate
+        counts[ei, ti] += 1
+
+    heatmap = np.divide(heatmap, counts, where=counts > 0)
+
+    fig, ax = plt.subplots(figsize=(8, 6))
+    im = ax.imshow(heatmap, cmap="YlGn", vmin=0, vmax=1, aspect="auto",
+                   origin="lower")
+    ax.set_xticks(range(len(temp_vals)))
+    ax.set_xticklabels([f"{v:.1f}" for v in temp_vals])
+    ax.set_yticks(range(len(ent_vals)))
+    ax.set_yticklabels([f"{v:.1f}" for v in ent_vals])
+    ax.set_xlabel("Tunneling Temperature", fontsize=12)
+    ax.set_ylabel("Entanglement Strength", fontsize=12)
+    ax.set_title(f"Success Rate Heatmap ({key_bits}-bit keys)", fontsize=13)
+
+    for i in range(len(ent_vals)):
+        for j in range(len(temp_vals)):
+            ax.text(j, i, f"{heatmap[i, j]:.0%}", ha="center", va="center",
+                    fontsize=11, fontweight="bold",
+                    color="white" if heatmap[i, j] > 0.5 else "black")
+
+    plt.colorbar(im, ax=ax, label="Success Rate")
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/hyperparam_heatmap.png",
+                dpi=200)
+    print(f"\nSaved hyperparam_heatmap.png")
+    plt.close(fig)
+
+    return results_rows
+
+
+# ============================================================================
 # CLI entry point
 # ============================================================================
 
@@ -571,4 +709,8 @@ if __name__ == "__main__":
 
     if experiment in ("5", "three_way", "threeway", "all"):
         test_three_way()
+        print()
+
+    if experiment in ("6", "hyperparam", "sweep", "all"):
+        test_hyperparam_sweep()
         print()
