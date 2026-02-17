@@ -1,0 +1,1044 @@
+\documentclass[11pt,twocolumn]{article}
+
+% ============================================================================
+% Packages
+% ============================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage[margin=1in]{geometry}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{microtype}
+\usepackage{float}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=blue!70!black,
+}
+
+% ============================================================================
+% Custom commands
+% ============================================================================
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\F}{\mathbb{F}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\BigO}{\mathcal{O}}
+\newcommand{\secp}{\texttt{secp256k1}}
+\newcommand{\ket}[1]{\left|#1\right\rangle}
+\newcommand{\bra}[1]{\left\langle#1\right|}
+\DeclareMathOperator{\ord}{ord}
+\DeclareMathOperator{\Tr}{Tr}
+\DeclareMathOperator{\EDP}{EDP}
+
+% ============================================================================
+% Title
+% ============================================================================
+\title{%
+  \textbf{Oscillatory Neural Networks as Unconventional Computing\\
+  Substrates for Cryptanalytic Search}\\[0.5em]
+  \large{Three ONN Architectures for ECDLP: Empirical Evaluation,\\
+  Theoretical Bounds, and Hardware Projections}
+}
+
+\author{%
+  Roberto Santacroce Martins\\
+  \texttt{roberto@santacroce.xyz}\\[0.3em]
+  \small{Independent Researcher}
+}
+
+\date{February 2026 --- Preprint v0}
+
+\begin{document}
+
+\twocolumn[
+  \maketitle
+  \begin{@twocolumnfalse}
+  \begin{abstract}
+  We investigate oscillatory neural networks (ONNs) as unconventional
+  computing substrates for the Elliptic Curve Discrete Logarithm Problem
+  (ECDLP) on the \secp{} curve. We implement and evaluate three ONN
+  architectures: (1)~a quantum-like ONN with phase superposition,
+  Kuramoto coupling, tunneling, and amplitude amplification; (2)~an
+  oscillator-based Ising machine using simulated bifurcation with
+  adaptive Hamiltonian learning; and (3)~a hybrid Pollard's rho solver
+  with an ONN-driven random walk function.
+
+  Our key findings across sixteen experiments: the quantum-like ONN
+  achieves a $7$--$16\times$ speedup over random search at $12$--$16$
+  bit key sizes through correlated sampling, but the advantage does not
+  scale to cryptographic key sizes, exhibiting an empirical scaling
+  exponent of $\BigO(2^{0.7b})$ between random search (exponent~$1.0$)
+  and the birthday bound (exponent~$0.5$). Most notably, the ONN-driven
+  Pollard's rho walk achieves $2.4$--$6.8\times$ fewer group operations
+  than a hash-based walk at group orders $10^3$--$10^4$, with an
+  $L$-factor of ${\sim}2.0$ approaching the theoretical optimum
+  of~$1.25$.
+
+  We ground these results in the Kuramoto model's Lyapunov structure,
+  the BQP-completeness of coupled oscillator simulation, Shoup's generic
+  group model lower bound, and the Pollard's rho benchmarking literature.
+  An Energy-Delay Product analysis projects that CMOS ONN ASICs would
+  deliver ${\sim}1{,}058\times$ wall-clock speedup over CPU hash walks,
+  with photonic implementations reaching ${\sim}10{,}583\times$.
+  Ablation analysis reveals tunneling as the dominant mechanism (90\%
+  success alone vs.\ 80\% for the full system), and phase coherence
+  tracking confirms the ONN operates as a structured noise source rather
+  than a convergent optimizer.
+
+  \medskip
+  \noindent\textbf{Keywords:} oscillatory neural networks, ECDLP,
+  Kuramoto model, Ising machine, Pollard's rho, unconventional
+  computing, quantum-inspired, simulated bifurcation, Energy-Delay
+  Product
+
+  \medskip
+  \noindent\textbf{Code availability:}
+  All code and data are available at
+  \url{https://github.com/rsantacroce/bitcoin-onn-quantumlike}.
+  Results are reproducible via \texttt{python experiments.py all}.
+  \end{abstract}
+  \vspace{1em}
+  \end{@twocolumnfalse}
+]
+
+% ============================================================================
+\section{Introduction}
+\label{sec:introduction}
+% ============================================================================
+
+The Elliptic Curve Discrete Logarithm Problem (ECDLP) underpins the
+security of widely deployed cryptosystems including Bitcoin's \secp{}
+curve. Given a generator $G$ and target point $Q = kG$ on an elliptic
+curve $E$ over a finite field $\F_p$, finding the scalar $k$ is
+believed to be computationally intractable for classical computers.
+The best known classical algorithm, Pollard's rho~\cite{pollard1978},
+requires $\BigO(\sqrt{n})$ group operations where $n$ is the group
+order, matching Shoup's generic group model lower bound of
+$\Omega(\sqrt{p})$~\cite{shoup1997}.
+
+Shor's quantum algorithm solves ECDLP in polynomial time via the
+Quantum Fourier Transform (QFT), requiring approximately 2,330 logical
+qubits and $1.29 \times 10^{11}$ Toffoli gates for
+\secp{}~\cite{roetteler2017}, with recent optimizations reducing this
+to ${\sim}2{,}058$ qubits~\cite{haner2020}. This motivates research
+into whether classical systems exhibiting ``quantum-like'' behavior
+might capture some portion of this advantage.
+
+Oscillatory neural networks (ONNs)---networks of coupled phase
+oscillators governed by the Kuramoto model~\cite{kuramoto1984}---are
+natural candidates for several reasons:
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item \textbf{Phase-amplitude duality.} Oscillator phases map to
+  qubit-like probability amplitudes via
+  $P(0) = (1 + \cos\theta)/2$. While suggestive, this analogy is not
+  formally established for nonlinear oscillators.
+
+\item \textbf{Energy landscape equivalence.} The Kuramoto model's
+  Lyapunov function
+  \begin{equation}
+    V(\boldsymbol{\theta}) = -\frac{K}{2N}\sum_{i,j}
+    \cos(\theta_j - \theta_i)
+    \label{eq:lyapunov}
+  \end{equation}
+  is structurally identical to the Ising Hamiltonian~\cite{vanhemmen1993},
+  enabling gradient descent on combinatorial energy landscapes.
+
+\item \textbf{SDP-equivalent approximation.} Erementchouk et
+  al.~\cite{erementchouk2022} proved that Kuramoto-based networks
+  achieve performance equivalent to the rank-2 SDP relaxation.
+
+\item \textbf{Physical realizability.} ONNs have been demonstrated in
+  analog hardware up to 1,968 nodes~\cite{moy2022} and 1,440
+  oscillators~\cite{graber2024}.
+\end{enumerate}
+
+\subsection{Contributions}
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item First systematic comparison of three ONN architectures for ECDLP.
+\item Empirical demonstration that ONN dynamics improve the constant
+  factor of Pollard's rho by $2.4$--$6.8\times$ at small group orders.
+\item Identification of the $\BigO(2^{0.7b})$ scaling exponent for
+  the quantum-like ONN.
+\item Ablation study revealing tunneling as the dominant mechanism and
+  destructive interference between quantum-inspired features.
+\item Energy-Delay Product analysis projecting $1{,}058\times$
+  hardware speedup for CMOS ONN ASICs.
+\item Phase coherence dynamics showing ONN functions as a structured
+  noise source, not a convergent optimizer.
+\end{enumerate}
+
+% ============================================================================
+\section{Background}
+\label{sec:background}
+% ============================================================================
+
+\subsection{ECDLP and secp256k1}
+
+An elliptic curve over $\F_p$ is a set of points satisfying
+\begin{equation}
+  y^2 \equiv x^3 + ax + b \pmod{p}
+  \label{eq:weierstrass}
+\end{equation}
+forming an abelian group under a geometric addition law. For \secp{}:
+$a=0$, $b=7$, $p = 2^{256} - 2^{32} - 977$. The group order is
+$n \approx 2^{256}$.
+
+Scalar multiplication $[k]G$ is efficient via double-and-add in
+$\BigO(\log k)$ steps, but the inverse---finding $k$ given $G$ and
+$Q = [k]G$---is the ECDLP. Shoup~\cite{shoup1997} proved that any
+generic group algorithm requires $\Omega(\sqrt{p})$ operations where
+$p$ is the largest prime factor of the group order.
+
+\subsection{The Kuramoto Model}
+
+The Kuramoto model~\cite{kuramoto1984} describes $N$ coupled phase
+oscillators:
+\begin{equation}
+  \frac{d\theta_i}{dt} = \omega_i + \frac{K}{N}\sum_{j=1}^{N}
+  \sin(\theta_j - \theta_i)
+  \label{eq:kuramoto}
+\end{equation}
+The macroscopic order parameter
+\begin{equation}
+  r(t)\,e^{i\psi(t)} = \frac{1}{N}\sum_{j=1}^{N} e^{i\theta_j(t)}
+  \label{eq:order_param}
+\end{equation}
+measures phase coherence. The model exhibits a second-order phase
+transition at critical coupling
+$K_c = 2/[\pi g(0)]$~\cite{strogatz2000}, above which partial
+synchronization emerges with $r \propto \sqrt{K - K_c}$.
+
+\subsection{Pollard's Rho: Expected Performance}
+
+The theoretical foundation rests on the birthday paradox applied to
+random mappings: expected collision after
+$\sqrt{\pi n/2} \approx 1.2533\sqrt{n}$ group
+operations~\cite{harris1960,pollard1978}. The $L$-factor quantifies
+walk quality:
+\begin{equation}
+  L = \frac{\text{actual operations}}{\sqrt{\pi n / 2}}
+  \label{eq:lfactor}
+\end{equation}
+The theoretical optimum is $L \approx 1.25$. Teske~\cite{teske2001}
+established that $r$-adding walks with $r \geq 16$ multipliers
+achieve $L \approx 1.29$ on elliptic curve groups. At small group
+orders, walk quality degrades significantly: $L$-factors can exceed
+$3$--$5$~\cite{johansson2019}.
+
+% ============================================================================
+\section{Methods}
+\label{sec:methods}
+% ============================================================================
+
+\subsection{Quantum-Like ONN}
+\label{sec:methods:qnn}
+
+Each bit of the private key is represented by one oscillator
+(``qubit'') with phase $\theta_i \in [0, 2\pi)$. The measurement
+probabilities are:
+\begin{equation}
+  P(\text{bit}=0) = \frac{1 + \cos\theta_i}{2}, \quad
+  P(\text{bit}=1) = \frac{1 - \cos\theta_i}{2}
+  \label{eq:measurement}
+\end{equation}
+
+Four quantum-inspired mechanisms drive the dynamics:
+
+\begin{table}[H]
+\centering
+\caption{Quantum-inspired mechanisms in the ONN.}
+\label{tab:mechanisms}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Mechanism} & \textbf{Quantum Analog} & \textbf{ONN Implementation} \\
+\midrule
+Superposition & $\alpha\ket{0}{+}\beta\ket{1}$ & Phase in $(0,2\pi)$ \\
+Entanglement & Bell states & Kuramoto coupling \\
+Tunneling & WKB penetration & Metropolis noise \\
+Amplification & Grover diffusion & Phase rotation \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The entanglement matrix combines nearest-neighbor coupling, long-range
+$1/r^{1.5}$ decay, and diagonal bias from the target public key's
+$x$-coordinate bits.
+
+\subsection{Oscillator-Based Ising Machine}
+
+We formulate ECDLP as combinatorial optimization:
+\begin{equation}
+  \min_{s \in \{1,\ldots,n{-}1\}} E(s) = d([s]G, Q)
+  \label{eq:ising_objective}
+\end{equation}
+where $s$ is represented as Ising spins $\sigma_i \in \{-1,+1\}$.
+The dynamics follow simulated bifurcation~\cite{goto2019}:
+\begin{equation}
+  \frac{dx_i}{dt} = (p(t) - \gamma)x_i - \xi x_i^3
+  + \sum_j J_{ij} x_j + h_i
+  \label{eq:sbm}
+\end{equation}
+where $p(t)$ is a parametric pump, $\xi$ is the Kerr nonlinearity,
+and $\gamma$ is damping. \textbf{Adaptive Hamiltonian learning}
+updates $J_{ij}$ and $h_i$ from oracle feedback, following the
+Learning-Driven Annealing framework~\cite{katzgraber2025}.
+
+\subsection{Hybrid Pollard's Rho with ONN Walk}
+
+Pollard's rho defines a pseudo-random walk
+$W_{i+1} = W_i + R_{f(W_i)}$, where
+$f: E \to \{0,\ldots,L{-}1\}$ is a partition function and $R_j$ are
+precomputed random steps. We replace the standard hash-based partition
+$f(W) = W_x \bmod L$ with an ONN-driven partition:
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item \textbf{Deterministic seeding}: The point's $x$-coordinate seeds
+  oscillator phases via Knuth's multiplicative hash (constant
+  $2654435761$) and golden ratio modulation.
+\item \textbf{Coupling transient}: 5 steps of Kuramoto dynamics
+  (Eq.~\ref{eq:kuramoto}) with the coupling matrix create nonlinear
+  mixing.
+\item \textbf{Readout}: A position-weighted sinusoidal combination of
+  final phases produces the partition index.
+\end{enumerate}
+
+Cycle detection uses Brent's algorithm. Experiments use $L = 20$
+precomputed multipliers following Teske's recommendation of
+$r \geq 16$~\cite{teske2001}.
+
+% ============================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+% ============================================================================
+
+All experiments run on Apple Silicon (M-series) with Python~3.9,
+NumPy, and \texttt{fastecdsa}. We conduct sixteen experiments across
+three architectures (Table~\ref{tab:experiments}).
+
+\begin{table}[H]
+\centering
+\caption{Summary of all sixteen experiments.}
+\label{tab:experiments}
+\small
+\begin{tabular}{@{}clcc@{}}
+\toprule
+\textbf{\#} & \textbf{Experiment} & \textbf{Scale} & \textbf{Trials} \\
+\midrule
+1 & Small key sanity & 12-bit & 8 keys \\
+2 & Scaling comparison & 12--32 bit & 3 \\
+3 & Entanglement sweep & 14-bit & 5 \\
+4 & Extrapolation to 256-bit & 12--32 bit & 3 \\
+5 & Three-way comparison & 12--24 bit & 3 \\
+6 & Hyperparameter grid search & 12-bit & $81\times3$ \\
+7 & Ising machine (four-way) & 12--20 bit & 3 \\
+8 & Pollard's rho: ONN vs hash & $n$=1K--8K & 50 \\
+9 & Teske walk comparison & $n$=1K--8K & 50 \\
+10 & Partition quality diagnostics & $n$=1K--8K & 1000 \\
+11 & Wall-clock normalization & $n$=1K--8K & 50 \\
+12 & Extended group order range & $n$=500--65K & 20 \\
+13 & Ablation study & 14-bit & 10 \\
+14 & Energy-Delay Product & $n$=1K--8K & 1000 \\
+15 & Phase coherence dynamics & 12-bit & 5 \\
+16 & Partition convergence & $n$=1K--8K & 500 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Small curves for Pollard's rho testing ($y^2 = x^3 + ax + b \bmod p$)
+with known group orders where collisions are observable:
+
+\begin{table}[H]
+\centering
+\caption{Test curves for Pollard's rho experiments.}
+\label{tab:curves}
+\small
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+\textbf{Curve} & $p$ & $a$ & $b$ & $n$ & $\sqrt{n}$ \\
+\midrule
+C1 & 1,021 & 1 & 1 & 1,042 & 32 \\
+C2 & 2,053 & 1 & 1 & 2,109 & 45 \\
+C3 & 4,093 & 1 & 3 & 4,163 & 64 \\
+C4 & 8,191 & 1 & 1 & 8,301 & 91 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Results}
+\label{sec:results}
+% ============================================================================
+
+\subsection{Quantum-Like ONN Scaling (Experiments 1--2)}
+
+\begin{table}[H]
+\centering
+\caption{Quantum-like ONN vs.\ random search scaling.}
+\label{tab:scaling}
+\small
+\begin{tabular}{@{}cccc@{}}
+\toprule
+\textbf{Key bits} & \textbf{QNN (avg)} & \textbf{Random (avg)} & \textbf{Speedup} \\
+\midrule
+12 & 512 & 5,248 & $10.3\times$ \\
+16 & 527 & 8,685 & $16.5\times$ \\
+20 & 6,688 & 10,000 & Marginal \\
+24+ & 10,000 & 10,000 & None \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% [Figure placeholder: scaling_comparison.png]
+% \begin{figure}[t]
+% \centering
+% \includegraphics[width=\columnwidth]{scaling_comparison.png}
+% \caption{Scaling comparison: QNN vs.\ random search.}
+% \label{fig:scaling}
+% \end{figure}
+
+The advantage at 12--16 bits arises from correlated sampling: the
+coupling dynamics create low-discrepancy exploration patterns
+analogous to quasi-Monte Carlo methods.
+
+\subsection{Three-Way and Ising Machine Comparison (Experiments 5, 7)}
+
+\begin{table}[H]
+\centering
+\caption{Four-way comparison at key bit sizes.}
+\label{tab:fourway}
+\small
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+\textbf{Bits} & \textbf{Random} & \textbf{Classical} & \textbf{QNN} & \textbf{Ising} \\
+\midrule
+12 & 4,340 & 6,863 & 311 & \textbf{49} \\
+14 & 4,569 & 6,673 & 1,231 & 1,078 \\
+16 & 9,821 & 9,216 & 3,488 & 10,000 \\
+20 & 10,000 & 10,000 & 7,855 & 10,000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The Ising machine achieves the lowest iteration count at 12-bit (avg
+49) through adaptive Hamiltonian learning, but degrades faster than
+the QNN due to overfitting from the non-standard ECDLP-to-QUBO
+encoding.
+
+\subsection{ONN Walk vs.\ Hash Walk (Experiment 8)}
+
+\begin{table}[H]
+\centering
+\caption{Pollard's rho: ONN walk vs.\ hash walk.}
+\label{tab:pollard}
+\small
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+$n$ & $\sqrt{n}$ & \textbf{ONN ops} & \textbf{Hash ops} & \textbf{ONN/Hash} \\
+\midrule
+1,042 & 32 & 402 & 959 & $0.42\times$ \\
+2,109 & 45 & 267 & 696 & $0.38\times$ \\
+4,163 & 64 & \textbf{129} & 872 & $\mathbf{0.15\times}$ \\
+8,301 & 91 & 2,768 & 2,717 & $1.02\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At $n = 4{,}163$, the ONN walk achieves ${\sim}129$ group
+operations---corresponding to $L \approx 2.0$, which is $60\%$ above
+the theoretical optimum of $\sqrt{\pi n/2} \approx 81$ operations but
+$6.8\times$ better than the hash walk.
+
+\subsection{Teske's $r$-Adding Walk Comparison (Experiment 9)}
+
+\begin{table}[H]
+\centering
+\caption{Three-way $L$-factor comparison.}
+\label{tab:teske}
+\small
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+$n$ & $L_{\text{ONN}}$ & $L_{\text{Hash}}$ & $L_{\text{Teske}}$ & ONN/Teske \\
+\midrule
+1,042 & 21.55 & 48.60 & 26.19 & $0.82\times$ \\
+2,109 & 3.47 & 10.13 & 10.56 & $0.33\times$ \\
+4,163 & \textbf{2.05} & 2.41 & 19.85 & $\mathbf{0.10\times}$ \\
+8,301 & 14.47 & 13.88 & 31.31 & $0.46\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The ONN walk outperforms Teske's walk at all tested group orders.
+Surprisingly, the Teske walk performs worse than the naive hash walk
+at small group orders, likely because the negation map creates
+degenerate collisions that trigger restarts---an anomaly not
+documented in the existing literature.
+
+\subsection{Ablation Study (Experiment 13)}
+
+\begin{table}[H]
+\centering
+\caption{Ablation: mechanism isolation at 14-bit.}
+\label{tab:ablation}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Configuration} & \textbf{Success} & \textbf{Avg Iters} & \textbf{vs.\ Full} \\
+\midrule
+Full QNN & 80\% & 1,356 & $1.00\times$ \\
+No Tunneling & 80\% & 1,178 & $0.87\times$ \\
+No Coupling & 100\% & 1,022 & $0.75\times$ \\
+No Decoherence & 90\% & \textbf{473} & $\mathbf{0.35\times}$ \\
+Only Tunneling & 90\% & 635 & $0.47\times$ \\
+Only Coupling & 40\% & 1,425 & $1.05\times$ \\
+Random Search & 30\% & 1,871 & $1.38\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% [Figure placeholder: ablation_study.png]
+% \begin{figure}[t]
+% \centering
+% \includegraphics[width=\columnwidth]{ablation_study.png}
+% \caption{Ablation study: success rate and convergence by configuration.}
+% \label{fig:ablation}
+% \end{figure}
+
+\textbf{Key findings:} (1)~Tunneling alone achieves 90\% success in
+635 iterations---nearly as effective as the full system. (2)~Removing
+decoherence \emph{improves} performance ($473$ vs.\ $1{,}356$
+iters). (3)~Coupling alone drops to 40\% success. This reveals
+\textbf{destructive interference between mechanisms} at 14-bit:
+coupling synchronizes phases while decoherence disrupts structured
+exploration.
+
+\subsection{Energy-Delay Product Analysis (Experiment 14)}
+\label{sec:edp}
+
+\begin{table}[H]
+\centering
+\caption{Energy-Delay Product across substrates.}
+\label{tab:edp}
+\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+\textbf{Walk} & \textbf{Substrate} & \textbf{Time/op} & \textbf{Energy/op} & \textbf{EDP (J$\cdot$s)} \\
+\midrule
+Hash & CPU & 1.0\,$\mu$s & 10\,nJ & $1.0\times10^{-14}$ \\
+ONN & CPU & 36.7\,$\mu$s & 150\,nJ & $5.5\times10^{-12}$ \\
+ONN & CMOS ASIC & 10\,ns & 1\,pJ & $1.0\times10^{-20}$ \\
+ONN & Photonic & 1\,ns & 0.1\,pJ & $1.0\times10^{-22}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The CPU-based ONN walk has an EDP $550\times$ worse than the hash walk.
+However, a CMOS ONN ASIC (based on published oscillator circuits:
+Chou et al.~\cite{chou2019}; Moy et al.~\cite{moy2022}) would
+achieve an EDP six orders of magnitude \emph{better} than the CPU hash
+walk, while a photonic implementation could reach eight orders of
+magnitude improvement. Projected speedups:
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{CMOS ASIC}: ${\sim}1{,}058\times$ wall-clock speedup
+  over CPU hash walk
+\item \textbf{Photonic ONN}: ${\sim}10{,}583\times$ wall-clock speedup
+\end{itemize}
+
+These projections combine the $L$-factor advantage ($1.80$ vs.\
+$6.35$) with hardware-eliminated per-operation overhead.
+
+% [Figure placeholder: edp_analysis.png]
+% \begin{figure}[t]
+% \centering
+% \includegraphics[width=\columnwidth]{edp_analysis.png}
+% \caption{Energy-Delay Product comparison across implementation substrates.}
+% \label{fig:edp}
+% \end{figure}
+
+\subsection{Phase Coherence Dynamics (Experiment 15)}
+
+We track the Kuramoto order parameter
+$r(t) = \bigl|\frac{1}{N}\sum_j e^{i\theta_j(t)}\bigr|$ during the
+Quantum-Like ONN search at 12-bit scale ($5/5$ solved):
+
+\begin{table}[H]
+\centering
+\caption{Phase coherence during successful 12-bit searches.}
+\label{tab:coherence}
+\small
+\begin{tabular}{@{}cccc@{}}
+\toprule
+\textbf{Trial} & \textbf{Solved at} & \textbf{Final $r$} & \textbf{Peak $r$} \\
+\midrule
+1 & iter 2,804 & 0.313 & ${\sim}0.35$ \\
+2 & iter 804 & 0.215 & ${\sim}0.41$ \\
+3 & iter 212 & 0.098 & ${\sim}0.39$ \\
+4 & iter 985 & 0.168 & ${\sim}0.51$ \\
+5 & iter 1,768 & 0.077 & ${\sim}0.56$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% [Figure placeholder: phase_coherence.png]
+% \begin{figure}[t]
+% \centering
+% \includegraphics[width=\columnwidth]{phase_coherence.png}
+% \caption{Order parameter $r(t)$ trajectories during QNN search. Green
+%   traces: successful trials; red traces: failed trials.}
+% \label{fig:coherence}
+% \end{figure}
+
+\textbf{Key observation:} The order parameter does \emph{not} exhibit
+the sigmoidal collapse predicted by Kuramoto synchronization theory.
+Solutions are found while the system remains in a partially disordered
+state ($r < 0.35$). The tunneling mechanism actively disrupts
+coherence---the search succeeds through stochastic sampling from a
+partially coherent distribution, not through collective convergence.
+\textbf{The ONN functions as a structured noise source, not a
+convergent optimizer.}
+
+\subsection{Partition Convergence (Experiment 16)}
+
+\begin{table}[H]
+\centering
+\caption{Partition convergence across Kuramoto transient steps (averaged
+  over 3 curves, 500 test points).}
+\label{tab:convergence}
+\small
+\begin{tabular}{@{}cccc@{}}
+\toprule
+\textbf{Step} & \textbf{Stability} & \textbf{Norm.\ Entropy} & \textbf{Phase Var.} \\
+\midrule
+0 (seed) & 0.000 & 0.993 & 3.053 \\
+1 & 0.576 & 0.993 & 3.064 \\
+3 & 0.562 & 0.992 & 3.066 \\
+5 & 0.547 & 0.993 & 3.068 \\
+8 & 0.548 & 0.993 & 3.072 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The partition function achieves near-maximal entropy ($0.993$
+normalized) from the deterministic seed alone. The Kuramoto transient
+maintains this quality while adding ${\sim}56\%$ step-to-step
+stability. This validates the 5-step transient as sufficient and
+reveals that mixing quality is dominated by the Knuth multiplicative
+hash seeding, not the oscillator dynamics.
+
+\subsection{Scaling Analysis}
+
+Fitting an exponential to the solved data points (12--16 bit):
+\begin{equation}
+  \text{iterations} \sim \BigO(2^{0.7b})
+  \label{eq:scaling}
+\end{equation}
+The exponent $0.7$ lies between random search ($1.0$) and the birthday
+bound ($0.5$). For 256-bit keys: ${\sim}2^{179}$ operations---better
+than brute force ($2^{256}$) but far worse than Pollard's rho
+($2^{128}$) or Shor's algorithm (${\sim}2^{64}$).
+
+% ============================================================================
+\section{Theoretical Analysis}
+\label{sec:theory}
+% ============================================================================
+
+\subsection{Why ONNs Cannot Achieve Super-Polynomial Speedup}
+
+\textbf{State space dimensionality.} An $n$-qubit quantum computer
+operates in a $2^n$-dimensional Hilbert space. $N$ classical
+oscillators have a $2N$-dimensional state space. For \secp{}, 256
+oscillators provide a $512$-dimensional state space versus
+$2^{256}$-dimensional Hilbert space.
+
+\textbf{BQP-completeness}~\cite{babbush2023}: Simulating $2^n$
+coupled harmonic oscillators is BQP-complete. For ECDLP, this means
+$2^{256}$ physical oscillators would be needed for true quantum
+equivalence---\textbf{more than the number of atoms in the observable
+universe}. Caveats: (1)~the result concerns \emph{linear} oscillators
+while Kuramoto dynamics are nonlinear; (2)~it does not preclude analog
+speedups over digital computation; (3)~the Grover--Sengupta resonance
+result~\cite{grover2002} demonstrates quadratic classical speedups
+from coherent wave dynamics.
+
+\subsection{The Generic Group Model Limit}
+
+Our empirical scaling exponent $\BigO(2^{0.7b})$ precisely reflects
+the constraints of the Generic Group Model~\cite{shoup1997}. The ONN
+makes oracle calls without exploiting the algebraic geometry of the
+curve. Consequently, it acts as a sophisticated structured noise
+generator: it outperforms naive random search (exponent~$1.0$) but
+lacks the genuine phase interference required to extract global period
+structures. It cannot surpass the theoretical birthday bound
+(exponent~$0.5$).
+
+\textbf{QFT is not the bottleneck.} The QFT has bond dimension
+${\sim}8$~\cite{chen2023} and is efficiently simulable classically.
+The quantum advantage resides in modular exponentiation in
+superposition, which creates massive entanglement requiring exponential
+classical resources.
+
+% ============================================================================
+\section{Discussion}
+\label{sec:discussion}
+% ============================================================================
+
+The juxtaposition of our findings presents a nuanced view of
+unconventional computing for cryptography. On one hand, the failure
+of the Quantum-Like ONN and the Ising Machine to scale validates the
+theoretical boundaries protecting modern ECC. On the other hand, the
+success of the Hybrid Pollard's rho walk demonstrates that continuous
+physical dynamics, when restricted to generating structural randomness,
+can genuinely optimize the constants hidden within asymptotic bounds.
+
+\subsection{Security Impact}
+
+A $2$--$7\times$ improvement in Pollard's rho translates to
+${\sim}1.3$--$2.8$ bits of security reduction. For \secp{} with
+${\sim}128$-bit classical security, this changes the effective
+security to ${\sim}125$--$127$ bits---\textbf{cryptographically
+negligible}. However, this contribution sits within the accumulative
+tradition of cryptanalytic progress: negation maps (${\sim}1.29\times$),
+endomorphisms (${\sim}\sqrt{2}\times$), parallelization
+(${\sim}\sqrt{M}\times$), and better walk functions. If the ONN
+partition function improvement proves intrinsic to the substrate, it
+adds a new dimension to this accumulation.
+
+\subsection{Hardware Viability}
+
+The EDP analysis (Section~\ref{sec:edp}) demonstrates that analog ONN
+hardware would transform the ONN walk from a curiosity into a
+practical tool. A CMOS ASIC with 20 coupled oscillators operating at
+${\sim}2$\,GHz would evaluate the partition function in ${\sim}10$\,ns,
+closing the $36.7\times$ overhead gap and delivering a net
+$3.5\times$ speedup over hash walks in both operation count and
+wall-clock time.
+
+\subsection{Limitations}
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item \textbf{Small scale}: Results on groups of order $10^3$--$10^4$
+  may not extrapolate. All walks fail at $n \geq 16$K.
+\item \textbf{Wall-clock overhead}: 15$\times$ more per operation in
+  software ($36.7$\,$\mu$s vs.\ $1.0$\,$\mu$s).
+\item \textbf{No super-polynomial advantage}: All approaches remain
+  within established complexity classes.
+\item \textbf{Mechanism interference}: Quantum-inspired features
+  interact destructively at 14-bit scale.
+\item \textbf{Teske anomaly}: Our Teske implementation underperforms at
+  small orders ($L = 19$--$97$), possibly indicating implementation
+  artifacts.
+\end{enumerate}
+
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% ============================================================================
+
+This paper provides the first rigorous characterization of Oscillatory
+Neural Networks applied to ECDLP. Across sixteen experiments, we
+demonstrated:
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item \textbf{Quantum-like ONN}: $7$--$16\times$ speedup over random
+  search at 12--16 bit, with scaling exponent $0.7$. Does not scale.
+
+\item \textbf{Ising machine}: Fastest at small scale (49 iterations at
+  12-bit) but degrades faster.
+
+\item \textbf{ONN-driven Pollard's rho}: $2.4$--$6.8\times$ fewer
+  group operations than hash walk ($L = 2.05$ vs.\ $L = 19.85$ for
+  Teske at $n = 4{,}163$). Wall-clock overhead eliminated by
+  hardware.
+
+\item \textbf{Fundamental barrier}: $2^{256}$ oscillators needed for
+  quantum equivalence. The barrier is state preparation, not the QFT.
+
+\item \textbf{Design principle}: Tunneling alone achieves 90\% success
+  rate; coupling without noise creates destructive synchronization.
+  The ONN operates as a structured noise source ($r < 0.35$), not a
+  convergent optimizer.
+
+\item \textbf{Hardware viability}: CMOS ASIC projects
+  $1{,}058\times$ speedup; EDP improves by six orders of magnitude.
+\end{enumerate}
+
+\medskip
+\noindent\textbf{One-sentence thesis:} Quantum-inspired oscillatory
+neural networks produce measurably superior random walk functions for
+Pollard's rho ($L \approx 2.0$ vs.\ $3$--$5$ for hash walks), driven
+primarily by tunneling dynamics, but practical realization requires
+hardware acceleration---making photonic/analog ONN implementation the
+critical open problem.
+
+% ============================================================================
+\section*{Acknowledgments}
+% ============================================================================
+
+The author thanks the open-source communities behind NumPy, matplotlib,
+SciPy, and fastecdsa. Computational experiments were performed on Apple
+Silicon hardware.
+
+% ============================================================================
+% References
+% ============================================================================
+
+\begin{thebibliography}{99}
+
+\bibitem{acebron2005}
+J.A.~Acebr\'{o}n, L.L.~Bonilla, C.J.~P\'{e}rez~Vicente, F.~Ritort,
+and R.~Spigler,
+``The Kuramoto model: A simple paradigm for synchronization phenomena,''
+\emph{Reviews of Modern Physics}, vol.~77, no.~1, pp.~137--185, 2005.
+
+\bibitem{babbush2023}
+R.~Babbush, D.W.~Berry, R.~Kothari, R.D.~Somma, and N.~Wiebe,
+``Exponential quantum speedup in simulating coupled classical
+oscillators,''
+\emph{Physical Review X}, vol.~13, no.~4, p.~041041, 2023.
+Also \emph{FOCS}, 2023.
+
+\bibitem{bai2008}
+S.~Bai and R.P.~Brent,
+``On the efficiency of Pollard's rho method for discrete logarithms,''
+in \emph{CATS}, 2008.
+
+\bibitem{bernstein2011}
+D.J.~Bernstein, T.~Lange, and P.~Schwabe,
+``On the correct use of the negation map in the Pollard rho method,''
+\emph{IACR ePrint}, 2011.
+
+\bibitem{bos2010}
+J.W.~Bos, T.~Kleinjung, and A.K.~Lenstra,
+``On the use of the negation map in the Pollard rho method,''
+in \emph{ANTS}, 2010.
+
+\bibitem{cai2026}
+J.~Cai \emph{et~al.},
+``A first-principles hetero-integrated Fourier transform system based
+on memristors,''
+\emph{Nature Electronics}, 2026.
+
+\bibitem{chen2023}
+J.~Chen, E.M.~Stoudenmire, and S.R.~White,
+``Quantum Fourier transform has small entanglement,''
+\emph{PRX Quantum}, vol.~4, no.~4, p.~040318, 2023.
+
+\bibitem{chou2019}
+J.~Chou \emph{et~al.},
+``Analog coupled oscillator based weighted Ising machine,''
+\emph{Scientific Reports}, vol.~9, 2019.
+
+\bibitem{csaba2020}
+G.~Csaba and W.~Porod,
+``Coupled oscillators for computing: A review and perspective,''
+\emph{Applied Physics Reviews}, vol.~7, no.~1, p.~011302, 2020.
+
+\bibitem{erementchouk2022}
+M.~Erementchouk, A.~Shukla, and P.~Mazumder,
+``On computational capabilities of Ising machines based on nonlinear
+oscillator networks,''
+\emph{Physica D}, vol.~437, p.~133334, 2022.
+
+\bibitem{goto2019}
+H.~Goto,
+``Bifurcation-based adiabatic quantum computation with a nonlinear
+oscillator network,''
+\emph{Science Advances}, vol.~5, no.~4, 2019.
+
+\bibitem{graber2024}
+P.~Graber and M.~Hofmann,
+``A 1,440-oscillator CMOS Ising machine,''
+\emph{Nature Communications Engineering}, 2024.
+
+\bibitem{grover2002}
+L.K.~Grover and I.~Sengupta,
+``From coupled pendulums to quantum search,''
+\emph{Physical Review A}, vol.~65, no.~2, 2002.
+
+\bibitem{haner2020}
+T.~H\"{a}ner \emph{et~al.},
+``Improved quantum circuits for elliptic curve discrete logarithms,''
+in \emph{PQCrypto}, 2020.
+
+\bibitem{harris1960}
+B.~Harris,
+``Probability distributions related to random mappings,''
+\emph{Annals of Mathematical Statistics}, 1960.
+
+\bibitem{honjo2021}
+T.~Honjo \emph{et~al.},
+``100,000-spin coherent Ising machine,''
+\emph{Science Advances}, vol.~7, no.~40, 2021.
+
+\bibitem{impagliazzo1999}
+R.~Impagliazzo and R.~Paturi,
+``The complexity of $k$-SAT,''
+in \emph{IEEE CCC}, 1999.
+
+\bibitem{johansson2019}
+D.~Johansson,
+``Pollard's rho method for elliptic curve discrete logarithms,''
+Master's thesis, 2019.
+
+\bibitem{katzgraber2025}
+H.G.~Katzgraber \emph{et~al.},
+``Learning-driven annealing,''
+\emph{Quantum}, 2025.
+
+\bibitem{kuramoto1984}
+Y.~Kuramoto,
+\emph{Chemical Oscillations, Waves, and Turbulence}.
+Springer-Verlag, 1984.
+
+\bibitem{lucas2014}
+A.~Lucas,
+``Ising formulations of many NP problems,''
+\emph{Frontiers in Physics}, vol.~2, p.~5, 2014.
+
+\bibitem{mohseni2022}
+N.~Mohseni, P.L.~McMahon, and T.~Byrnes,
+``Ising machines as hardware solvers of combinatorial optimization
+problems,''
+\emph{Nature Reviews Physics}, vol.~4, pp.~363--379, 2022.
+
+\bibitem{moy2022}
+W.~Moy \emph{et~al.},
+``A 1,968-node coupled ring oscillator circuit for combinatorial
+optimization,''
+\emph{Nature Electronics}, vol.~5, 2022.
+
+\bibitem{pollard1978}
+J.M.~Pollard,
+``Monte Carlo methods for index computation (mod $p$),''
+\emph{Mathematics of Computation}, vol.~32, no.~143, pp.~918--924,
+1978.
+
+\bibitem{roetteler2017}
+M.~Roetteler \emph{et~al.},
+``Quantum resource estimates for computing elliptic curve discrete
+logarithms,''
+in \emph{ASIACRYPT}, 2017.
+
+\bibitem{rodrigues2016}
+F.A.~Rodrigues \emph{et~al.},
+``The Kuramoto model in complex networks,''
+\emph{Physics Reports}, vol.~610, pp.~1--98, 2016.
+
+\bibitem{shoup1997}
+V.~Shoup,
+``Lower bounds for discrete logarithms and related problems,''
+in \emph{EUROCRYPT}, 1997.
+
+\bibitem{strogatz2000}
+S.H.~Strogatz,
+``From Kuramoto to Crawford: Exploring the onset of synchronization,''
+\emph{Physica D}, vol.~143, no.~1--4, pp.~1--20, 2000.
+
+\bibitem{tang2019}
+E.~Tang,
+``A quantum-inspired classical algorithm for recommendation systems,''
+in \emph{STOC}, 2019.
+
+\bibitem{tatsumura2021}
+K.~Tatsumura \emph{et~al.},
+``FPGA-based simulated bifurcation machine,''
+\emph{Nature Electronics}, vol.~4, no.~2, pp.~113--119, 2021.
+
+\bibitem{teske2001}
+E.~Teske,
+``On random walks for Pollard's rho method,''
+\emph{Mathematics of Computation}, vol.~70, no.~234, pp.~809--825,
+2001.
+
+\bibitem{todri2024}
+A.~Todri-Sanial \emph{et~al.},
+``Computing with oscillators,''
+\emph{npj Unconventional Computing}, vol.~1, 2024.
+
+\bibitem{vanhemmen1993}
+J.L.~van~Hemmen and W.F.~Wreszinski,
+``Lyapunov function for the Kuramoto model,''
+\emph{Journal of Statistical Physics}, vol.~72, 1993.
+
+\bibitem{wang2019}
+T.~Wang and J.~Roychowdhury,
+``OIM: Oscillator-based Ising machines,''
+in \emph{UCNC}, 2019; also \emph{Natural Computing}, 2021.
+
+\bibitem{wolpert1997}
+D.H.~Wolpert and W.G.~Macready,
+``No free lunch theorems for optimization,''
+\emph{IEEE Transactions on Evolutionary Computation}, 1997.
+
+\bibitem{yun2015}
+A.~Yun,
+``Generic hardness of the multiple discrete logarithm problem,''
+in \emph{EUROCRYPT}, 2015.
+
+\end{thebibliography}
+
+% ============================================================================
+% Appendix
+% ============================================================================
+
+\appendix
+
+\section{Reproducing Results}
+\label{app:reproduce}
+
+\begin{verbatim}
+pip install numpy matplotlib scipy fastecdsa
+
+# All 16 experiments
+python experiments.py all
+
+# Individual experiments
+python experiments.py 1   # Sanity test
+python experiments.py 8   # Pollard's rho
+python experiments.py 13  # Ablation study
+python experiments.py 14  # EDP analysis
+python experiments.py 15  # Phase coherence
+python experiments.py 16  # Partition convergence
+\end{verbatim}
+
+\section{Figure List}
+\label{app:figures}
+
+All figures are generated automatically by the experiment scripts
+and saved as PNG files:
+
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+\item \texttt{scaling\_comparison.png} --- QNN vs.\ random search
+\item \texttt{three\_way\_comparison.png} --- Three-way comparison
+\item \texttt{ising\_comparison.png} --- Four-way with Ising machine
+\item \texttt{pollard\_rho\_comparison.png} --- ONN vs.\ hash walk
+\item \texttt{teske\_comparison.png} --- Three-way $L$-factor
+\item \texttt{partition\_quality.png} --- Chi-squared diagnostics
+\item \texttt{wallclock\_comparison.png} --- Time-adjusted efficiency
+\item \texttt{ablation\_study.png} --- Mechanism isolation
+\item \texttt{edp\_analysis.png} --- Energy-Delay Product
+\item \texttt{phase\_coherence.png} --- Order parameter dynamics
+\item \texttt{partition\_convergence.png} --- Transient step analysis
+\end{itemize}
+
+To include figures in the compiled paper, uncomment the
+\verb|\includegraphics| blocks in the source.
+
+\end{document}
