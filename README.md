@@ -164,6 +164,11 @@ python3 experiments.py <number>
 | 6 | `python3 experiments.py 6` | Hyperparameter grid search (81 configs x 3 trials) | ~10 min | `hyperparam_heatmap.png` |
 | 7 | `python3 experiments.py 7` | Four-way: adds Ising machine to the comparison | ~5 min | `ising_comparison.png` |
 | 8 | `python3 experiments.py 8` | Pollard's rho: ONN walk vs hash walk on small curves | ~3 min | `pollard_rho_comparison.png` |
+| 9 | `python3 experiments.py 9` | Three-way walk: ONN vs Hash vs Teske r-adding | ~5 min | `teske_comparison.png` |
+| 10 | `python3 experiments.py 10` | Partition quality: chi-squared, autocorrelation, coverage | ~1 min | `partition_quality.png` |
+| 11 | `python3 experiments.py 11` | Wall-clock time per group operation for each walk | ~3 min | `wallclock_comparison.png` |
+| 12 | `python3 experiments.py 12` | Extended group order range (500 to 65K) | ~10 min | `extended_range.png` |
+| 13 | `python3 experiments.py 13` | Ablation: disable each mechanism individually | ~5 min | `ablation_study.png` |
 
 ### Run All Experiments
 
@@ -171,8 +176,8 @@ python3 experiments.py <number>
 python3 experiments.py all
 ```
 
-This runs experiments 1 through 8 sequentially. Total time: approximately
-25-30 minutes depending on hardware.
+This runs experiments 1 through 13 sequentially. Total time: approximately
+45-60 minutes depending on hardware.
 
 ### Interpreting Results
 
@@ -193,6 +198,27 @@ additions), not iterations. This is the true metric for Pollard's rho
 because it determines real-world performance. Compare ONN walk ops vs
 hash walk ops, and both against sqrt(n) -- the theoretical lower bound.
 
+**Experiment 9** adds Teske's optimized r-adding walk as the proper baseline.
+Compare L-factors (ops / sqrt(pi*n/2)) for all three walk types. Lower
+L-factor means better walk quality.
+
+**Experiment 10** diagnoses *why* each walk performs as it does. Look for
+chi-squared uniformity (is the partition balanced?), autocorrelation (are
+consecutive steps correlated?), and coverage rate (how fast do we visit
+all partitions?).
+
+**Experiment 11** answers the practical question: does the ONN's operation
+advantage survive after accounting for its computational overhead? Compare
+the "time-adjusted L-factor" column.
+
+**Experiment 12** extends the group order range to test whether the ONN
+advantage persists at larger scales. Look for the L-factor trend.
+
+**Experiment 13** is the most important diagnostic: it shows which
+quantum-inspired mechanisms actually matter. Look for configurations where
+disabling a feature *improves* performance -- that reveals destructive
+interactions between mechanisms.
+
 ### Generated Plots
 
 All plots are saved as PNG files in the project root:
@@ -207,6 +233,11 @@ All plots are saved as PNG files in the project root:
 | `hyperparam_heatmap.png` | Grid search success rate heatmap |
 | `ising_comparison.png` | Four-way comparison including Ising machine |
 | `pollard_rho_comparison.png` | ONN walk vs hash walk group operations |
+| `teske_comparison.png` | Three-way walk comparison with L-factors |
+| `partition_quality.png` | Chi-squared, autocorrelation, and coverage diagnostics |
+| `wallclock_comparison.png` | Per-operation cost and time-adjusted efficiency |
+| `extended_range.png` | L-factor scaling across group orders 500-65K |
+| `ablation_study.png` | Success rate and iterations per ablation config |
 
 ## Reproducing Specific Measurements
 
