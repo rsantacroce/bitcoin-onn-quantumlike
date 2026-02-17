@@ -57,6 +57,11 @@ class QuantumLikeConfig:
     samples_per_step: int = 10          # Parallel oracle queries per iteration
     long_range_cutoff: float = 0.01     # Minimum coupling to keep
 
+    # ECDLP-aware physics (Step 3)
+    ecdlp_aware: bool = False           # Enable structure-aware energy landscape
+    bsgs_block_size: int = 8            # Block size for BSGS-inspired coupling
+    feedback_strength: float = 0.05     # How strongly oracle feedback biases phases
+
 
 # ---------------------------------------------------------------------------
 # Qubit-Like Oscillator
@@ -184,6 +189,7 @@ class QuantumLikeONNECDLP:
         1. Nearest-neighbor coupling (like an Ising chain).
         2. Long-range coupling decaying as 1/distance^1.5.
         3. Diagonal bias from target public key bits.
+        4. (ECDLP-aware) Stronger intra-block coupling for BSGS decomposition.
         """
         N = self.config.num_qubits
         s = self.config.entanglement_strength
@@ -208,6 +214,17 @@ class QuantumLikeONNECDLP:
         target_bits = [(self.target_Qx >> i) & 1 for i in range(N)]
         for i in range(N):
             H[i, i] = -0.1 if target_bits[i] == 1 else 0.1
+
+        # BSGS-inspired intra-block coupling (ECDLP-aware)
+        if self.config.ecdlp_aware:
+            bs = self.config.bsgs_block_size
+            for block_start in range(0, N, bs):
+                block_end = min(block_start + bs, N)
+                for i in range(block_start, block_end):
+                    for j in range(i + 1, block_end):
+                        # Strong coupling within each BSGS block
+                        H[i, j] += s * 0.5
+                        H[j, i] += s * 0.5
 
         return H
 
@@ -273,10 +290,20 @@ class QuantumLikeONNECDLP:
 
         # --- 2. Quantum tunneling ---
         tunnel_prob = self.config.tunneling_probability
-        energy_fn = lambda phi: np.sin(phi) ** 2  # Simple energy landscape
 
         for qubit in self.qubits:
             if np.random.random() < tunnel_prob:
+                if self.config.ecdlp_aware and self.best_candidate > 0:
+                    # Feedback-driven energy: lower energy near the best
+                    # candidate's bit value for this qubit position
+                    target_bit = (self.best_candidate >> qubit.id) & 1
+                    target_phase = 0.0 if target_bit == 0 else np.pi
+                    fb = self.config.feedback_strength
+                    energy_fn = lambda phi, tp=target_phase, fb=fb: (
+                        fb * (1 - np.cos(phi - tp)) + (1 - fb) * np.sin(phi) ** 2
+                    )
+                else:
+                    energy_fn = lambda phi: np.sin(phi) ** 2
                 qubit.phase = self.tunneling.apply_tunneling(qubit.phase, energy_fn)
 
         # --- 3. Decoherence ---
@@ -371,6 +398,7 @@ class QuantumLikeONNECDLP:
             print(f"Entanglement:       {self.config.entanglement_strength}")
             print(f"Tunneling temp:     {self.config.tunneling_temperature}")
             print(f"Samples/step:       {self.config.samples_per_step}")
+            print(f"ECDLP-aware:        {self.config.ecdlp_aware}")
             print("=" * 70)
 
         for iteration in range(max_iterations):
@@ -411,6 +439,14 @@ class QuantumLikeONNECDLP:
             # 4. Amplitude amplification toward best local candidate
             if best_local is not None:
                 self._amplify(best_local)
+
+            # 4b. ECDLP-aware: update Hamiltonian diagonal from best candidate
+            if self.config.ecdlp_aware and best_local is not None:
+                fb = self.config.feedback_strength
+                N = self.config.num_qubits
+                for i in range(N):
+                    bit = (self.best_candidate >> i) & 1
+                    self.entanglement_matrix[i, i] = -fb if bit == 1 else fb
 
             # 5. Anneal tunneling temperature
             progress = iteration / max_iterations
