@@ -95,14 +95,30 @@ worse.  More conservatively, fitting only the solved data (12-16 bit):
 For 256 bits: **~2^179 operations** -- better than brute force (2^256)
 but far worse than Pollard's rho (2^128) or Shor's algorithm (2^64).
 
-#### 3.5 ECDLP-Aware Physics (Step 3)
+#### 3.5 Three-Way Comparison (Experiment 5)
+
+| Key bits | Random Search | Classical ONN | Quantum-like ONN |
+|----------|--------------|---------------|------------------|
+| 12       | 3,848        | 8,140         | 564              |
+| 16       | 10,000       | 9,646         | 4,271            |
+| 20       | 10,000       | 10,000        | 10,000           |
+| 24       | 10,000       | 10,000        | 10,000           |
+
+**Finding**: The quantum-like ONN is the clear winner at small scales,
+solving 12-bit keys ~7x faster than random search and ~14x faster than
+the classical ONN.  The classical ONN (standard Kuramoto) performs
+*worse* than random search at 12-bit -- its nearest-neighbor coupling
+creates overly correlated oscillators without the quantum-inspired
+mechanisms (tunneling, decoherence) that maintain diversity.
+
+#### 3.6 ECDLP-Aware Physics (Step 3)
 
 Adding BSGS block coupling and feedback-driven tunneling energy did not
 improve performance at 14-bit scale (5/5 vs 4/5 success rate).  The
 feedback mechanism may need more careful tuning or may only help at
 larger scales where the search space structure matters more.
 
-#### 3.6 Hyperparameter Sweep (Experiment 6)
+#### 3.7 Hyperparameter Sweep (Experiment 6)
 
 81 configurations tested at 12-bit (3 trials each, max 3000 iterations).
 
