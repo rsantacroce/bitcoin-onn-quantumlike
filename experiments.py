@@ -19,6 +19,10 @@ from secp256k1 import Secp256k1
 from quantum_onn import QuantumLikeConfig, QuantumLikeONNECDLP, _cached_eval
 from classical_onn import ClassicalONNConfig, ClassicalONNECDLP
 from ising_onn import IsingONNConfig, IsingONNECDLP
+from pollard_rho_onn import (
+    PollardRhoConfig, PollardRhoONN, PollardRhoHash,
+    SmallCurve, SmallCurvePollardRho,
+)
 
 
 # ============================================================================
@@ -812,6 +816,142 @@ def test_ising_comparison(key_sizes=None, max_iters=10_000, trials=3):
 
 
 # ============================================================================
+# Experiment 8: Pollard's Rho — ONN-Driven vs Hash-Based Walk
+# ============================================================================
+
+def test_pollard_rho(trials=50, max_iters=100_000):
+    """
+    Compare ONN-driven Pollard's rho walk vs standard hash-based walk.
+
+    Uses small elliptic curves (group orders ~1K to 65K) where collisions
+    are observable.  Both use Brent's cycle detection.
+
+    We measure group operations (EC point additions) to find the key,
+    since that is the metric that determines real-world performance.
+
+    Expected: Both are O(√n), so the comparison is about the constant
+    factor.  If the ONN walk creates better-distributed steps, it should
+    find collisions in fewer group operations.
+    """
+    # Small curves with known group orders for testing
+    # y^2 = x^3 + ax + b (mod p), generator G, order n
+    test_curves = [
+        ("~1K",   SmallCurve(p=1021,  a=1, b=1, Gx=0,    Gy=1, n=1042)),
+        ("~2K",   SmallCurve(p=2053,  a=1, b=1, Gx=244,  Gy=1, n=2109)),
+        ("~4K",   SmallCurve(p=4093,  a=1, b=3, Gx=4092, Gy=1, n=4163)),
+        ("~8K",   SmallCurve(p=8191,  a=1, b=1, Gx=0,    Gy=1, n=8301)),
+    ]
+
+    print("=" * 70)
+    print("EXPERIMENT 8: Pollard's Rho — ONN Walk vs Hash Walk")
+    print(f"  {trials} trials per curve, max {max_iters} iterations")
+    print("=" * 70)
+
+    all_group_orders = []
+    all_onn_avg = []
+    all_hash_avg = []
+    all_sqrt = []
+
+    for name, curve in test_curves:
+        sqrt_n = int(np.sqrt(curve.n))
+        onn_ops_list = []
+        hash_ops_list = []
+
+        for trial in range(trials):
+            test_k = random.randint(1, curve.n - 1)
+
+            # ONN walk
+            s1 = SmallCurvePollardRho(
+                curve, test_k, use_onn_walk=True,
+                num_partitions=20, coupling_strength=0.3,
+            )
+            r1 = s1.solve(max_iterations=max_iters, verbose=False)
+            if r1 is not None:
+                onn_ops_list.append(s1.group_ops)
+
+            # Hash walk
+            s2 = SmallCurvePollardRho(
+                curve, test_k, use_onn_walk=False,
+                num_partitions=20,
+            )
+            r2 = s2.solve(max_iterations=max_iters, verbose=False)
+            if r2 is not None:
+                hash_ops_list.append(s2.group_ops)
+
+        onn_mean = np.mean(onn_ops_list) if onn_ops_list else float('inf')
+        hash_mean = np.mean(hash_ops_list) if hash_ops_list else float('inf')
+        ratio = onn_mean / hash_mean if hash_mean > 0 and hash_mean != float('inf') else float('inf')
+
+        all_group_orders.append(curve.n)
+        all_onn_avg.append(onn_mean)
+        all_hash_avg.append(hash_mean)
+        all_sqrt.append(sqrt_n)
+
+        print(
+            f"  {name}: n={curve.n:5d}  √n={sqrt_n:3d}  "
+            f"ONN: {len(onn_ops_list):2d}/{trials} avg={onn_mean:6.0f}  "
+            f"Hash: {len(hash_ops_list):2d}/{trials} avg={hash_mean:6.0f}  "
+            f"ratio={ratio:.2f}x"
+        )
+
+    # Summary
+    print(f"\n{'=' * 70}")
+    print("SUMMARY")
+    print(f"{'=' * 70}")
+    print(f"{'Group':>8s}  {'√n':>6s}  {'ONN ops':>10s}  {'Hash ops':>10s}  "
+          f"{'ONN/Hash':>10s}  {'ONN/√n':>8s}  {'Hash/√n':>8s}")
+    print("-" * 72)
+    for i, (name, curve) in enumerate(test_curves):
+        ratio = all_onn_avg[i] / all_hash_avg[i] if all_hash_avg[i] > 0 else float('inf')
+        onn_vs_sqrt = all_onn_avg[i] / all_sqrt[i]
+        hash_vs_sqrt = all_hash_avg[i] / all_sqrt[i]
+        print(
+            f"{curve.n:8d}  {all_sqrt[i]:6d}  {all_onn_avg[i]:10.0f}  "
+            f"{all_hash_avg[i]:10.0f}  {ratio:10.2f}x  "
+            f"{onn_vs_sqrt:8.1f}x  {hash_vs_sqrt:8.1f}x"
+        )
+
+    # Plot
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
+
+    # Left: absolute group operations vs group order
+    ax1.loglog(all_group_orders, all_onn_avg, "^-", label="ONN Walk",
+               linewidth=2, markersize=8, color="C0")
+    ax1.loglog(all_group_orders, all_hash_avg, "o-", label="Hash Walk",
+               linewidth=2, markersize=8, color="C1")
+    ax1.loglog(all_group_orders, all_sqrt, "k--", label="√n",
+               linewidth=1, alpha=0.5)
+    ax1.set_xlabel("Group Order n", fontsize=12)
+    ax1.set_ylabel("Group Operations", fontsize=12)
+    ax1.set_title("Pollard's Rho: ONN Walk vs Hash Walk", fontsize=13)
+    ax1.legend(fontsize=11)
+    ax1.grid(True, alpha=0.3, which="both")
+
+    # Right: efficiency ratio (ops / √n)
+    ratio_onn = [all_onn_avg[i] / all_sqrt[i] for i in range(len(test_curves))]
+    ratio_hash = [all_hash_avg[i] / all_sqrt[i] for i in range(len(test_curves))]
+    ax2.plot(all_group_orders, ratio_onn, "^-", label="ONN Walk / √n",
+             linewidth=2, markersize=8, color="C0")
+    ax2.plot(all_group_orders, ratio_hash, "o-", label="Hash Walk / √n",
+             linewidth=2, markersize=8, color="C1")
+    ax2.axhline(y=1.0, color="k", linestyle="--", alpha=0.3, label="√n baseline")
+    ax2.set_xlabel("Group Order n", fontsize=12)
+    ax2.set_ylabel("Operations / √n", fontsize=12)
+    ax2.set_title("Efficiency Ratio (lower = better)", fontsize=13)
+    ax2.legend(fontsize=11)
+    ax2.grid(True, alpha=0.3)
+    ax2.set_xscale("log")
+
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/pollard_rho_comparison.png",
+                dpi=200)
+    print(f"\nSaved pollard_rho_comparison.png")
+    plt.close(fig)
+
+    return all_onn_avg, all_hash_avg
+
+
+# ============================================================================
 # CLI entry point
 # ============================================================================
 
@@ -849,4 +989,8 @@ if __name__ == "__main__":
 
     if experiment in ("7", "ising", "all"):
         test_ising_comparison()
+        print()
+
+    if experiment in ("8", "pollard", "rho", "all"):
+        test_pollard_rho()
         print()
