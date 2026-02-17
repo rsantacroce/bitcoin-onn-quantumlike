@@ -17,6 +17,7 @@ import matplotlib.pyplot as plt
 
 from secp256k1 import Secp256k1
 from quantum_onn import QuantumLikeConfig, QuantumLikeONNECDLP, _cached_eval
+from classical_onn import ClassicalONNConfig, ClassicalONNECDLP
 
 
 # ============================================================================
@@ -98,7 +99,7 @@ def test_scaling(key_sizes=None, max_iters=10_000, trials=3):
     Measures iterations-to-solution (or max_iters if unsolved).
     """
     if key_sizes is None:
-        key_sizes = [12, 14, 16, 18, 20]
+        key_sizes = [12, 16, 20, 24, 28, 32]
 
     print("=" * 70)
     print("EXPERIMENT 2: Scaling Comparison")
@@ -248,7 +249,7 @@ def test_extrapolation(key_sizes=None, trials=3, max_iters=20_000):
     to project the complexity for 256-bit keys.
     """
     if key_sizes is None:
-        key_sizes = [10, 12, 14, 16, 18, 20]
+        key_sizes = [12, 16, 20, 24, 28, 32]
 
     print("=" * 70)
     print("EXPERIMENT 4: Extrapolation to 256-bit Keys")
@@ -447,6 +448,100 @@ def visualize_solver_state(solver: QuantumLikeONNECDLP, filename: str = "quantum
 
 
 # ============================================================================
+# Experiment 5: Three-Way Comparison
+# ============================================================================
+
+def test_three_way(key_sizes=None, max_iters=10_000, trials=3):
+    """
+    Three-way comparison: Random Search vs Classical ONN vs Quantum-like ONN.
+
+    Measures iterations to solution at each key size.
+    """
+    if key_sizes is None:
+        key_sizes = [12, 16, 20, 24]
+
+    print("=" * 70)
+    print("EXPERIMENT 5: Three-Way Comparison")
+    print("=" * 70)
+
+    results = {method: {b: [] for b in key_sizes}
+               for method in ("random", "classical_onn", "quantum_onn")}
+
+    for bits in key_sizes:
+        print(f"\n--- {bits}-bit keys ({trials} trials) ---")
+
+        for trial in range(trials):
+            test_key = random.randint(1, 2**bits - 1)
+            _, pub = Secp256k1.generate_keypair(test_key)
+
+            # --- Random search ---
+            _cached_eval.cache_clear()
+            iters_r = random_search_baseline(pub, bits, max_iters)
+            results["random"][bits].append(iters_r)
+
+            # --- Classical ONN ---
+            _cached_eval.cache_clear()
+            c_config = ClassicalONNConfig(
+                num_oscillators=bits,
+                coupling_strength=0.3,
+                noise_sigma=0.05,
+                samples_per_step=50,
+            )
+            c_solver = ClassicalONNECDLP(pub, c_config)
+            c_result = c_solver.solve(max_iterations=max_iters, verbose=False)
+            iters_c = c_solver.iteration if c_result else max_iters
+            results["classical_onn"][bits].append(iters_c)
+
+            # --- Quantum-like ONN ---
+            _cached_eval.cache_clear()
+            q_config = QuantumLikeConfig(
+                num_qubits=bits,
+                superposition_degree=0.5,
+                entanglement_strength=0.3,
+                tunneling_temperature=1.5,
+                tunneling_probability=0.2,
+                decoherence_rate=0.1,
+                samples_per_step=50,
+                amplification_rate=0.01,
+            )
+            q_solver = QuantumLikeONNECDLP(pub, q_config)
+            q_result = q_solver.solve(max_iterations=max_iters, verbose=False)
+            iters_q = q_solver.iteration if q_result else max_iters
+            results["quantum_onn"][bits].append(iters_q)
+
+            print(
+                f"  trial {trial+1}: random={iters_r:6d}  "
+                f"classical={iters_c:6d}  quantum={iters_q:6d}"
+            )
+
+    # Aggregate
+    avg = {m: [np.mean(results[m][b]) for b in key_sizes]
+           for m in results}
+
+    # Plot
+    fig, ax = plt.subplots(figsize=(10, 6))
+    ax.semilogy(key_sizes, avg["random"], "o-", label="Random Search",
+                linewidth=2, markersize=8)
+    ax.semilogy(key_sizes, avg["classical_onn"], "s-", label="Classical ONN",
+                linewidth=2, markersize=8)
+    ax.semilogy(key_sizes, avg["quantum_onn"], "^-", label="Quantum-like ONN",
+                linewidth=2, markersize=8)
+    ax.set_xlabel("Key Size (bits)", fontsize=12)
+    ax.set_ylabel("Iterations to Solution", fontsize=12)
+    ax.set_title("Three-Way Comparison: Random vs Classical ONN vs Quantum-like ONN",
+                 fontsize=13)
+    ax.legend(fontsize=11)
+    ax.grid(True, alpha=0.3, which="both")
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/three_way_comparison.png",
+                dpi=200)
+    print(f"\nSaved three_way_comparison.png")
+    plt.close(fig)
+
+    return results
+
+
+# ============================================================================
 # CLI entry point
 # ============================================================================
 
@@ -472,4 +567,8 @@ if __name__ == "__main__":
 
     if experiment in ("4", "extrapolation", "all"):
         test_extrapolation()
+        print()
+
+    if experiment in ("5", "three_way", "threeway", "all"):
+        test_three_way()
         print()
