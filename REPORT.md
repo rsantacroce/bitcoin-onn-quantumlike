@@ -142,27 +142,57 @@ diversity) rather than exploitation (amplifying good candidates).
 #### Why Does the ONN Help at Small Scale?
 
 At 12-16 bits, the search space (4K-65K keys) is small enough that the
-LRU cache achieves high hit rates (~99%).  The coupling dynamics create
-correlated sampling patterns that cover the space more systematically
-than uniform random sampling.  This is similar to how low-discrepancy
-sequences outperform random sampling in Monte Carlo methods.
+LRU cache achieves high hit rates (~99%).  The Kuramoto coupling creates
+correlated sampling via gradient descent on the Lyapunov function
+V(theta) = -(K/2N) sum cos(theta_j - theta_i) (van Hemmen & Wreszinski,
+1993), covering the space more systematically than uniform random
+sampling -- analogous to quasi-Monte Carlo methods.
+
+The hyperparameter analysis (Experiment 6) reveals that exploration
+(high tunneling, high decoherence) dominates exploitation (amplification),
+consistent with the No Free Lunch theorems (Wolpert & Macready, 1997):
+without exploiting specific problem structure, the ONN's advantage is
+from structured noise, not directed optimization.
 
 #### Why Does It Fail at Large Scale?
 
-The fundamental issue: the oracle (scalar multiplication) provides
-**no gradient information**.  The distance metric
-`log1p(|Px - Qx|) + log1p(|Py - Qy|)` is essentially uncorrelated
-with the Hamming distance between candidate and target private keys.
-In elliptic curve groups, nearby scalars map to wildly different points.
+The fundamental issue: the oracle provides **no gradient information**.
+The distance metric `log1p(|Px - Qx|) + log1p(|Py - Qy|)` is
+uncorrelated with key Hamming distance in EC groups.  Shoup's (1997)
+Generic Group Model lower bound of Omega(sqrt(p)) applies to any
+algorithm treating the group as a black box.
 
-This means the amplitude amplification has no useful signal to amplify.
-The oscillator dynamics degenerate into expensive random sampling with
-correlations that don't help navigate the search space.
+The empirical scaling exponent of O(2^{0.7*bits}) lies between random
+search (1.0) and the birthday bound (0.5), reflecting partial but
+insufficient exploitation of search-space correlations.
 
-Real quantum algorithms (Shor's) exploit the mathematical structure of
-the group via the Quantum Fourier Transform to find the period of the
-discrete logarithm function.  Classical oscillator phases cannot
-replicate this polynomial-query advantage.
+**Fundamental theoretical barriers**:
+- **BQP-completeness** (Babbush et al., 2023): simulating 2^n coupled
+  harmonic oscillators is BQP-complete, meaning 2^256 oscillators
+  would be needed for quantum equivalence on secp256k1.
+- **QFT is not the bottleneck** (Chen et al., 2023): the QFT has bond
+  dimension ~8 and is classically easy; the barrier is modular
+  exponentiation in superposition.
+- **State space dimensionality**: 256 oscillators provide a
+  512-dimensional state space vs the 2^256-dimensional Hilbert space
+  of 256 qubits.
+
+Note: the BQP-completeness result concerns linear oscillators; nonlinear
+Kuramoto dynamics are not fully captured.  The Grover-Sengupta (2002)
+result on classical resonance-based search suggests coherent wave
+dynamics may offer more than pure randomness.
+
+#### Pollard's Rho Benchmarking Context
+
+The 2.4-6.8x improvement (Experiment 8) is measured against a
+hash-based walk (W.x mod L) that performs poorly at small group orders.
+Against Teske's (2001) optimized r-adding walk (L-factor ~1.29), the
+improvement would be smaller.  Our best result (~129 ops at n=4163)
+corresponds to L-factor ~2.0, which is 60% above the theoretical
+optimum of sqrt(pi*n/2) ~ 81 ops.  At small n, hash-based L-factors
+can reach 3-5 (Johansson, 2019), making large ratios possible.
+
+See PAPER.md for the full theoretical analysis and 36 references.
 
 #### Ising Machine (Experiment 7)
 
