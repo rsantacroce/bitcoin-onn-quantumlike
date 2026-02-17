@@ -57,7 +57,7 @@ quantum_onn.py        -- Quantum-like ONN solver (superposition, coupling, tunne
 classical_onn.py      -- Classical Kuramoto ONN baseline (no quantum-inspired features)
 ising_onn.py          -- Ising machine solver (simulated bifurcation, adaptive Hamiltonian)
 pollard_rho_onn.py    -- Hybrid Pollard's rho with ONN walk + small-curve test framework
-experiments.py        -- All 8 experiments with visualization and CLI
+experiments.py        -- All 16 experiments with visualization and CLI
 main.py               -- Quick demo (solves a single small key with dashboard plot)
 requirements.txt      -- Python dependencies
 REPORT.md             -- Technical report with all results
@@ -170,6 +170,9 @@ python3 experiments.py <number>
 | 11 | `python3 experiments.py 11` | Wall-clock time per group operation for each walk | ~3 min | `wallclock_comparison.png` |
 | 12 | `python3 experiments.py 12` | Extended group order range (500 to 65K) | ~10 min | `extended_range.png` |
 | 13 | `python3 experiments.py 13` | Ablation: disable each mechanism individually | ~5 min | `ablation_study.png` |
+| 14 | `python3 experiments.py 14` | Energy-Delay Product: hardware viability analysis | ~1 min | `edp_analysis.png` |
+| 15 | `python3 experiments.py 15` | Phase coherence: order parameter r(t) dynamics | ~5 min | `phase_coherence.png` |
+| 16 | `python3 experiments.py 16` | Partition convergence: transient step analysis | ~1 min | `partition_convergence.png` |
 
 ### Run All Experiments
 
@@ -177,8 +180,8 @@ python3 experiments.py <number>
 python3 experiments.py all
 ```
 
-This runs experiments 1 through 13 sequentially. Total time: approximately
-45-60 minutes depending on hardware.
+This runs experiments 1 through 16 sequentially. Total time: approximately
+50-70 minutes depending on hardware.
 
 ### Interpreting Results
 
@@ -220,6 +223,20 @@ quantum-inspired mechanisms actually matter. Look for configurations where
 disabling a feature *improves* performance -- that reveals destructive
 interactions between mechanisms.
 
+**Experiment 14** projects the real-world viability of ONN walks on hardware.
+Compare the Energy-Delay Product (EDP) across CPU, CMOS ASIC, and photonic
+substrates. The key insight: hardware ONN achieves 6-8 orders of magnitude
+better EDP than CPU hash walks.
+
+**Experiment 15** visualizes the search dynamics by tracking the Kuramoto
+order parameter r(t). Successful vs failed trials show different coherence
+patterns. The key insight: solutions are found WITHOUT full synchronization —
+the system stays partially disordered.
+
+**Experiment 16** validates the 5-step Kuramoto transient design. Compare
+partition entropy and stability at each step to confirm the seed provides
+initial mixing quality and the transient adds controlled perturbation.
+
 ### Generated Plots
 
 All plots are saved as PNG files in the project root:
@@ -239,6 +256,9 @@ All plots are saved as PNG files in the project root:
 | `wallclock_comparison.png` | Per-operation cost and time-adjusted efficiency |
 | `extended_range.png` | L-factor scaling across group orders 500-65K |
 | `ablation_study.png` | Success rate and iterations per ablation config |
+| `edp_analysis.png` | Energy-Delay Product comparison across substrates |
+| `phase_coherence.png` | Order parameter r(t) trajectories during QNN search |
+| `partition_convergence.png` | Stability, entropy, and phase variance per transient step |
 
 ## Reproducing Specific Measurements
 

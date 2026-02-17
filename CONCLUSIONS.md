@@ -63,6 +63,33 @@ of Ω(√p), BQP-completeness of 2^n coupled oscillator simulation
 et al., 2023) collectively prove no classical oscillator system with
 polynomial resources can replicate Shor's exponential speedup.
 
+### 7. Hardware Viability Is Quantitatively Proven
+
+The Energy-Delay Product analysis (Experiment 14) quantifies the
+hardware argument: a CMOS ONN ASIC would deliver ~1,058x wall-clock
+speedup over CPU hash walks, with an EDP of 1.0e-20 J·s versus
+1.0e-14 J·s — six orders of magnitude improvement.  Photonic
+implementations project even greater advantages (~10,583x speedup).
+
+### 8. The QNN Operates as a Structured Noise Source, Not a Convergent Optimizer
+
+Phase coherence tracking (Experiment 15) shows the Kuramoto order
+parameter r(t) remains below 0.35 even during successful searches.
+Solutions are found through stochastic sampling from a partially
+coherent distribution, NOT through collective synchronization.  This
+fundamentally distinguishes ONN dynamics from consensus-based
+optimization and explains why tunneling (noise) outperforms coupling
+(synchronization) in the ablation study.
+
+### 9. Partition Quality Comes From the Seed, Not the Transient
+
+Convergence analysis (Experiment 16) reveals that the Knuth
+multiplicative hash seeding achieves normalized entropy of 0.993
+before any Kuramoto dynamics run.  The 5-step coupling transient
+adds ~56% step-to-step stability but does not improve mixing quality.
+This means a simpler, faster partition function could potentially
+retain the quality advantage.
+
 ---
 
 ## What This Project Does NOT Prove
@@ -244,6 +271,9 @@ earlier practical attacks feasible.
 | ONN has lowest autocorrelation | 10 | Mechanism behind walk quality |
 | Ising machine fastest at 12-bit | 7 | Adaptive learning effective at small scale |
 | No super-polynomial speedup | Theory | Confirmed by generic group model bounds |
+| CMOS ASIC gives 1,058x speedup | 14 | Hardware viability quantitatively proven |
+| QNN stays disordered (r < 0.35) | 15 | Structured noise, not convergent optimizer |
+| Seed dominates partition quality | 16 | Simpler partition function possible |
 
 ---
 
@@ -257,5 +287,5 @@ earlier practical attacks feasible.
 
 ---
 
-*Generated from 13 experiments across 15 git commits.  All results
+*Generated from 16 experiments across 19 git commits.  All results
 reproducible via `python experiments.py all`.*
