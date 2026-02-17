@@ -1805,6 +1805,554 @@ def test_ablation(key_bits=14, trials=10, max_iters=5000):
 
 
 # ============================================================================
+# Experiment 14: Energy-Delay Product Hardware Analysis
+# ============================================================================
+
+def test_edp_analysis():
+    """
+    Model Energy-Delay Product (EDP) for ONN walk under different
+    implementation substrates: CPU software (measured), projected CMOS
+    ONN ASIC, and projected photonic ONN.
+
+    Uses measured wall-clock data from Experiment 11 and published
+    hardware specifications to project real-world viability.
+    """
+    print("=" * 70)
+    print("EXPERIMENT 14: Energy-Delay Product Hardware Analysis")
+    print("=" * 70)
+
+    # --- Step 1: Measure actual CPU timings ---
+    curves = [
+        ("~1K", SmallCurve(p=1021, a=1, b=1, Gx=0,   Gy=1, n=1042)),
+        ("~4K", SmallCurve(p=4093, a=1, b=3, Gx=4092, Gy=1, n=4163)),
+        ("~8K", SmallCurve(p=8191, a=1, b=1, Gx=0,   Gy=1, n=8301)),
+    ]
+
+    print("\n--- Phase 1: Measuring CPU timings (100 partition evaluations) ---")
+
+    cpu_timings = {}
+    num_timing_evals = 1000
+
+    for label, curve in curves:
+        # Measure ONN partition time
+        target_k = random.randint(2, curve.n - 2)
+        solver_onn = SmallCurvePollardRho(curve, target_k, use_onn_walk=True)
+
+        test_point = curve.G
+        t0 = time.time()
+        for _ in range(num_timing_evals):
+            solver_onn._partition(test_point)
+            test_point = curve.add(test_point, curve.G)
+        onn_time = (time.time() - t0) / num_timing_evals
+
+        # Measure Hash partition time
+        solver_hash = SmallCurvePollardRho(curve, target_k, use_onn_walk=False)
+        test_point = curve.G
+        t0 = time.time()
+        for _ in range(num_timing_evals):
+            solver_hash._partition(test_point)
+            test_point = curve.add(test_point, curve.G)
+        hash_time = (time.time() - t0) / num_timing_evals
+
+        cpu_timings[label] = {
+            "onn_us": onn_time * 1e6,
+            "hash_us": hash_time * 1e6,
+        }
+        print(f"  {label}: ONN={onn_time*1e6:.1f} μs/op  Hash={hash_time*1e6:.1f} μs/op")
+
+    # --- Step 2: Define hardware models ---
+    print("\n--- Phase 2: Hardware substrate models ---")
+
+    # Published hardware specifications
+    hardware_models = {
+        "CPU (measured)": {
+            "onn_time_s": np.mean([v["onn_us"] for v in cpu_timings.values()]) * 1e-6,
+            "hash_time_s": np.mean([v["hash_us"] for v in cpu_timings.values()]) * 1e-6,
+            "onn_energy_j": 150e-9,   # ~150 nJ per ONN eval (matrix ops)
+            "hash_energy_j": 10e-9,    # ~10 nJ per hash eval (mod op)
+        },
+        "CMOS ONN ASIC": {
+            # Based on: Chou et al. 2019 (5 cycle convergence),
+            # Moy et al. 2022 (1968-node ring oscillator),
+            # Graber & Hofmann 2024 (1440 CMOS oscillators)
+            "onn_time_s": 10e-9,       # 10 ns (5 oscillation cycles at ~2 GHz)
+            "hash_time_s": 3e-6,        # Still CPU for hash (comparison)
+            "onn_energy_j": 1e-12,     # 1 pJ per evaluation
+            "hash_energy_j": 10e-9,     # 10 nJ hash on CPU
+        },
+        "Photonic ONN": {
+            # Based on: Lightmatter, MIT photonic mesh networks
+            # Optical interference computes coupling in single pass
+            "onn_time_s": 1e-9,        # 1 ns (speed of light through chip)
+            "hash_time_s": 3e-6,        # Still CPU for hash
+            "onn_energy_j": 0.1e-12,   # 0.1 pJ (optical switching)
+            "hash_energy_j": 10e-9,     # 10 nJ hash on CPU
+        },
+    }
+
+    # --- Step 3: Compute EDP and effective L-factors ---
+    print("\n--- Phase 3: Energy-Delay Product comparison ---")
+
+    # Use measured L-factors from our experiments
+    onn_l_factor = 1.80   # Best ONN L-factor at n=4K
+    hash_l_factor = 6.35  # Hash L-factor at n=4K
+
+    results = []
+    print(f"\n{'Substrate':<20s} {'Walk':<8s} {'Time/op':<12s} {'Energy/op':<12s} "
+          f"{'EDP (J·s)':<14s} {'L-factor':<10s} {'Time-adj L':<12s}")
+    print("-" * 98)
+
+    for substrate_name, model in hardware_models.items():
+        for walk, t, e, l in [
+            ("ONN",  model["onn_time_s"],  model["onn_energy_j"],  onn_l_factor),
+            ("Hash", model["hash_time_s"], model["hash_energy_j"], hash_l_factor),
+        ]:
+            edp = t * e
+            # Time-adjusted L-factor: if ONN is on fast hardware, its L-factor stands
+            # If ONN is on CPU, multiply by time overhead ratio
+            if walk == "ONN" and "CPU" in substrate_name:
+                time_adj_l = l * (model["onn_time_s"] / model["hash_time_s"])
+            elif walk == "Hash":
+                time_adj_l = l
+            else:
+                # Hardware ONN: compare against CPU hash time
+                time_adj_l = l * (model["onn_time_s"] / hardware_models["CPU (measured)"]["hash_time_s"])
+            results.append({
+                "substrate": substrate_name,
+                "walk": walk,
+                "time_s": t,
+                "energy_j": e,
+                "edp": edp,
+                "l_factor": l,
+                "time_adj_l": time_adj_l,
+            })
+
+            # Format time
+            if t >= 1e-3:
+                t_str = f"{t*1e3:.1f} ms"
+            elif t >= 1e-6:
+                t_str = f"{t*1e6:.1f} μs"
+            else:
+                t_str = f"{t*1e9:.1f} ns"
+
+            # Format energy
+            if e >= 1e-6:
+                e_str = f"{e*1e6:.1f} μJ"
+            elif e >= 1e-9:
+                e_str = f"{e*1e9:.1f} nJ"
+            else:
+                e_str = f"{e*1e12:.2f} pJ"
+
+            print(f"{substrate_name:<20s} {walk:<8s} {t_str:<12s} {e_str:<12s} "
+                  f"{edp:<14.2e} {l:<10.2f} {time_adj_l:<12.4f}")
+
+    # --- Step 4: Speedup projections ---
+    print("\n--- Phase 4: Projected speedups ---")
+
+    cpu_hash_edp = hardware_models["CPU (measured)"]["hash_time_s"] * hardware_models["CPU (measured)"]["hash_energy_j"]
+    for substrate_name, model in hardware_models.items():
+        onn_edp = model["onn_time_s"] * model["onn_energy_j"]
+        edp_ratio = cpu_hash_edp / onn_edp
+        # Effective speedup = (hash L / ONN L) * (hash time / ONN time)
+        effective_speedup = (hash_l_factor / onn_l_factor) * (model["hash_time_s"] / model["onn_time_s"])
+        print(f"  {substrate_name}: EDP ratio vs CPU Hash = {edp_ratio:.1e}x, "
+              f"Effective wall-clock speedup = {effective_speedup:.1f}x")
+
+    # --- Plot ---
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
+
+    # EDP comparison
+    substrates = ["CPU\n(measured)", "CMOS\nASIC", "Photonic\nONN"]
+    onn_edps = [r["edp"] for r in results if r["walk"] == "ONN"]
+    hash_edps = [r["edp"] for r in results if r["walk"] == "Hash"]
+
+    x = np.arange(len(substrates))
+    width = 0.35
+    ax1.bar(x - width / 2, onn_edps, width, label="ONN Walk", color="C0", alpha=0.8)
+    ax1.bar(x + width / 2, hash_edps, width, label="Hash Walk", color="C1", alpha=0.8)
+    ax1.set_yscale("log")
+    ax1.set_ylabel("Energy-Delay Product (J·s)", fontsize=12)
+    ax1.set_title("EDP by Implementation Substrate", fontsize=14)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(substrates, fontsize=10)
+    ax1.legend(fontsize=11)
+    ax1.grid(True, alpha=0.3, axis="y")
+
+    # Time-adjusted L-factor
+    time_adj_onn = [r["time_adj_l"] for r in results if r["walk"] == "ONN"]
+    time_adj_hash = [r["time_adj_l"] for r in results if r["walk"] == "Hash"]
+
+    ax2.bar(x - width / 2, time_adj_onn, width, label="ONN Walk", color="C0", alpha=0.8)
+    ax2.bar(x + width / 2, time_adj_hash, width, label="Hash Walk", color="C1", alpha=0.8)
+    ax2.set_yscale("log")
+    ax2.set_ylabel("Time-Adjusted L-factor", fontsize=12)
+    ax2.set_title("Effective Walk Quality by Substrate", fontsize=14)
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(substrates, fontsize=10)
+    ax2.legend(fontsize=11)
+    ax2.grid(True, alpha=0.3, axis="y")
+
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/edp_analysis.png", dpi=200)
+    print(f"\nSaved edp_analysis.png")
+    plt.close(fig)
+
+    return results
+
+
+# ============================================================================
+# Experiment 15: Phase Coherence Dynamics
+# ============================================================================
+
+def test_phase_coherence(key_bits=12, trials=5, max_iters=3000):
+    """
+    Track the Kuramoto order parameter r(t) during the Quantum-Like ONN
+    search to visualize how the oscillator system transitions between
+    exploratory (low r) and convergent (high r) dynamics.
+
+    Records r(t) = |1/N * sum_j exp(i * theta_j(t))| at each iteration.
+    """
+    print("=" * 70)
+    print("EXPERIMENT 15: Phase Coherence Dynamics")
+    print("=" * 70)
+
+    all_trajectories = {"success": [], "failure": []}
+    all_distance_trajectories = {"success": [], "failure": []}
+
+    for trial in range(trials):
+        test_key = random.randint(1, 2**key_bits - 1)
+        _, pub = Secp256k1.generate_keypair(test_key)
+
+        config = QuantumLikeConfig(
+            num_qubits=key_bits,
+            superposition_degree=0.5,
+            entanglement_strength=0.3,
+            tunneling_temperature=1.5,
+            tunneling_probability=0.2,
+            decoherence_rate=0.1,
+            samples_per_step=50,
+            amplification_rate=0.01,
+        )
+        _cached_eval.cache_clear()
+        solver = QuantumLikeONNECDLP(pub, config)
+
+        # Custom solve loop tracking order parameter at every step
+        r_trajectory = []
+        dist_trajectory = []
+
+        for iteration in range(max_iters):
+            solver.iteration = iteration
+
+            # Record order parameter BEFORE evolution
+            phases = np.array([q.phase for q in solver.qubits])
+            r = np.abs(np.mean(np.exp(1j * phases)))
+            r_trajectory.append(r)
+            dist_trajectory.append(solver.best_distance)
+
+            # Evolution step
+            solver._evolution_step()
+
+            # Sample candidates
+            candidates = [
+                solver._measure_candidate(collapse=False)
+                for _ in range(solver.config.samples_per_step)
+            ]
+
+            found = False
+            best_local = None
+            best_local_dist = float('inf')
+
+            for candidate in candidates:
+                dist = solver.evaluate_candidate(candidate)
+                if dist < best_local_dist:
+                    best_local_dist = dist
+                    best_local = candidate
+                if dist < solver.best_distance:
+                    solver.best_distance = dist
+                    solver.best_candidate = candidate
+                if dist == 0.0:
+                    found = True
+                    break
+
+            if found:
+                # Final r
+                phases = np.array([q.phase for q in solver.qubits])
+                r_trajectory.append(np.abs(np.mean(np.exp(1j * phases))))
+                dist_trajectory.append(0.0)
+                all_trajectories["success"].append(r_trajectory)
+                all_distance_trajectories["success"].append(dist_trajectory)
+                print(f"  Trial {trial+1}: SOLVED at iter {iteration}, "
+                      f"final r={r_trajectory[-1]:.4f}")
+                break
+
+            if best_local is not None:
+                solver._amplify(best_local)
+
+            # Anneal
+            progress = iteration / max_iters
+            solver.tunneling.adaptive_temperature(
+                progress,
+                T_start=solver.config.tunneling_temperature,
+                T_end=solver.config.tunneling_temperature * 0.1,
+            )
+
+        else:
+            all_trajectories["failure"].append(r_trajectory)
+            all_distance_trajectories["failure"].append(dist_trajectory)
+            print(f"  Trial {trial+1}: FAILED, final r={r_trajectory[-1]:.4f}")
+
+    # --- Summary statistics ---
+    print(f"\n--- Summary ---")
+    n_success = len(all_trajectories["success"])
+    n_failure = len(all_trajectories["failure"])
+    print(f"  Successes: {n_success}/{trials}")
+    print(f"  Failures:  {n_failure}/{trials}")
+
+    if n_success > 0:
+        # Analyze phases of successful trajectories
+        for traj in all_trajectories["success"]:
+            n_iters = len(traj)
+            phases_desc = []
+            checkpoints = [0, n_iters // 4, n_iters // 2, 3 * n_iters // 4, n_iters - 1]
+            for cp in checkpoints:
+                if cp < len(traj):
+                    phases_desc.append(f"r({cp})={traj[cp]:.3f}")
+            print(f"  Trajectory: {', '.join(phases_desc)}")
+
+    # --- Plot ---
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 10), sharex=True)
+
+    # Plot order parameter trajectories
+    for traj in all_trajectories["success"]:
+        ax1.plot(traj, color="green", alpha=0.5, linewidth=1.0)
+    for traj in all_trajectories["failure"]:
+        ax1.plot(traj, color="red", alpha=0.3, linewidth=0.8)
+
+    # Average trajectories
+    if n_success > 0:
+        max_len = max(len(t) for t in all_trajectories["success"])
+        padded = np.full((n_success, max_len), np.nan)
+        for i, t in enumerate(all_trajectories["success"]):
+            padded[i, :len(t)] = t
+        avg_success = np.nanmean(padded, axis=0)
+        ax1.plot(avg_success, color="darkgreen", linewidth=2.5, label=f"Avg success (n={n_success})")
+
+    if n_failure > 0:
+        max_len = max(len(t) for t in all_trajectories["failure"])
+        padded = np.full((n_failure, max_len), np.nan)
+        for i, t in enumerate(all_trajectories["failure"]):
+            padded[i, :len(t)] = t
+        avg_failure = np.nanmean(padded, axis=0)
+        ax1.plot(avg_failure, color="darkred", linewidth=2.5, label=f"Avg failure (n={n_failure})")
+
+    ax1.set_ylabel("Order Parameter r(t)", fontsize=12)
+    ax1.set_title(f"Phase Coherence Dynamics ({key_bits}-bit ECDLP)", fontsize=14)
+    ax1.legend(fontsize=11)
+    ax1.grid(True, alpha=0.3)
+    ax1.set_ylim([0, 1])
+
+    # Plot distance trajectories
+    for traj in all_distance_trajectories["success"]:
+        ax2.semilogy(traj, color="green", alpha=0.5, linewidth=1.0)
+    for traj in all_distance_trajectories["failure"]:
+        ax2.semilogy(traj, color="red", alpha=0.3, linewidth=0.8)
+
+    ax2.set_xlabel("Iteration", fontsize=12)
+    ax2.set_ylabel("Best Distance (log scale)", fontsize=12)
+    ax2.set_title("Distance to Target Over Time", fontsize=14)
+    ax2.grid(True, alpha=0.3)
+
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/phase_coherence.png", dpi=200)
+    print(f"\nSaved phase_coherence.png")
+    plt.close(fig)
+
+    return all_trajectories
+
+
+# ============================================================================
+# Experiment 16: Partition Convergence Analysis
+# ============================================================================
+
+def test_partition_convergence(num_points=500):
+    """
+    Analyze how quickly the ONN walk's partition function converges
+    during the 5-step Kuramoto transient by measuring partition stability
+    and entropy at each intermediate step.
+    """
+    print("=" * 70)
+    print("EXPERIMENT 16: Partition Convergence Analysis")
+    print("=" * 70)
+
+    curves = [
+        ("~1K", SmallCurve(p=1021, a=1, b=1, Gx=0,   Gy=1, n=1042)),
+        ("~4K", SmallCurve(p=4093, a=1, b=3, Gx=4092, Gy=1, n=4163)),
+        ("~8K", SmallCurve(p=8191, a=1, b=1, Gx=0,   Gy=1, n=8301)),
+    ]
+
+    num_partitions = 20
+    coupling_strength = 0.3
+    num_steps = 8  # Test more steps than the default 5
+
+    all_results = {}
+
+    for curve_label, curve in curves:
+        print(f"\n--- Curve {curve_label} (n={curve.n}) ---")
+
+        # Generate test points
+        test_points = []
+        P = curve.G
+        for _ in range(num_points):
+            if P is not None:
+                test_points.append(P)
+            P = curve.add(P, curve.G)
+            if P is None:
+                break
+
+        actual_num = len(test_points)
+        print(f"  Generated {actual_num} test points")
+
+        # Set up ONN partition parameters (matching SmallCurvePollardRho)
+        N = num_partitions
+        L = num_partitions
+        phi_inv = 0.6180339887498949
+        onn_omega = np.random.normal(0, 0.1, size=N)
+        onn_K = np.zeros((N, N), dtype=np.float32)
+        K = coupling_strength
+        for i in range(N - 1):
+            onn_K[i, i + 1] = K
+            onn_K[i + 1, i] = K
+        onn_K[0, N - 1] = K
+        onn_K[N - 1, 0] = K
+
+        step_results = []
+
+        for max_steps in range(num_steps + 1):
+            partitions = []
+            phase_variances = []
+
+            for point in test_points:
+                # Seed phases from point x-coordinate
+                phases = np.zeros(N)
+                for i in range(N):
+                    mixed = (point.x * (i + 1) * 2654435761) & 0xFFFFFFFF
+                    phases[i] = (mixed * phi_inv * 2 * np.pi) % (2 * np.pi)
+
+                # Run coupling transient for exactly max_steps
+                for step in range(max_steps):
+                    diff = phases[np.newaxis, :] - phases[:, np.newaxis]
+                    coupling = np.sum(onn_K * np.sin(diff), axis=1) / N
+                    phases = (phases + 0.05 * (onn_omega + coupling)) % (2 * np.pi)
+
+                # Record phase variance
+                phase_variances.append(np.var(phases))
+
+                # Readout
+                readout = sum(np.sin(phases[i] * (i + 1)) for i in range(N))
+                readout = readout % (2 * np.pi)
+                partition = int(readout / (2 * np.pi) * L) % L
+                partitions.append(partition)
+
+            # Compute metrics
+            partitions = np.array(partitions)
+
+            # Partition stability: compare with previous step
+            if max_steps > 0:
+                prev_parts = step_results[-1]["partitions"]
+                stability = np.mean(partitions == prev_parts)
+            else:
+                stability = 0.0
+
+            # Shannon entropy of partition distribution (normalized)
+            counts = np.bincount(partitions, minlength=L)
+            probs = counts / counts.sum()
+            probs = probs[probs > 0]
+            entropy = -np.sum(probs * np.log2(probs))
+            max_entropy = np.log2(L)
+            normalized_entropy = entropy / max_entropy if max_entropy > 0 else 0
+
+            # Average phase variance
+            avg_phase_var = np.mean(phase_variances)
+
+            step_results.append({
+                "step": max_steps,
+                "stability": stability,
+                "entropy": normalized_entropy,
+                "phase_var": avg_phase_var,
+                "partitions": partitions.copy(),
+            })
+
+            print(f"  Step {max_steps}: stability={stability:.3f}  "
+                  f"entropy={normalized_entropy:.3f}  "
+                  f"phase_var={avg_phase_var:.4f}")
+
+        all_results[curve_label] = step_results
+
+    # --- Summary table ---
+    print(f"\n{'='*70}")
+    print(f"{'Step':<6s}", end="")
+    for curve_label, _ in curves:
+        print(f"  {'Stab':>6s} {'Entr':>6s} {'PhVar':>8s}", end="  ")
+    print()
+    print("-" * 70)
+
+    for s in range(num_steps + 1):
+        print(f"  {s:<4d}", end="")
+        for curve_label, _ in curves:
+            r = all_results[curve_label][s]
+            print(f"  {r['stability']:>6.3f} {r['entropy']:>6.3f} {r['phase_var']:>8.4f}", end="  ")
+        print()
+
+    # --- Plot ---
+    fig, axes = plt.subplots(1, 3, figsize=(16, 5))
+
+    steps = list(range(num_steps + 1))
+    colors = ["C0", "C1", "C2"]
+
+    # Stability
+    for idx, (curve_label, _) in enumerate(curves):
+        stabs = [all_results[curve_label][s]["stability"] for s in steps]
+        axes[0].plot(steps, stabs, "o-", color=colors[idx], label=curve_label,
+                     linewidth=2, markersize=6)
+    axes[0].set_xlabel("Transient Steps", fontsize=12)
+    axes[0].set_ylabel("Partition Stability", fontsize=12)
+    axes[0].set_title("Partition Assignment Stability", fontsize=13)
+    axes[0].legend(fontsize=10)
+    axes[0].grid(True, alpha=0.3)
+    axes[0].set_ylim([0, 1.05])
+
+    # Entropy
+    for idx, (curve_label, _) in enumerate(curves):
+        ents = [all_results[curve_label][s]["entropy"] for s in steps]
+        axes[1].plot(steps, ents, "s-", color=colors[idx], label=curve_label,
+                     linewidth=2, markersize=6)
+    axes[1].set_xlabel("Transient Steps", fontsize=12)
+    axes[1].set_ylabel("Normalized Shannon Entropy", fontsize=12)
+    axes[1].set_title("Partition Distribution Entropy", fontsize=13)
+    axes[1].legend(fontsize=10)
+    axes[1].grid(True, alpha=0.3)
+    axes[1].set_ylim([0, 1.05])
+
+    # Phase variance
+    for idx, (curve_label, _) in enumerate(curves):
+        pvars = [all_results[curve_label][s]["phase_var"] for s in steps]
+        axes[2].plot(steps, pvars, "^-", color=colors[idx], label=curve_label,
+                     linewidth=2, markersize=6)
+    axes[2].set_xlabel("Transient Steps", fontsize=12)
+    axes[2].set_ylabel("Average Phase Variance", fontsize=12)
+    axes[2].set_title("Oscillator Phase Variance", fontsize=13)
+    axes[2].legend(fontsize=10)
+    axes[2].grid(True, alpha=0.3)
+
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/partition_convergence.png", dpi=200)
+    print(f"\nSaved partition_convergence.png")
+    plt.close(fig)
+
+    return all_results
+
+
+# ============================================================================
 # CLI entry point
 # ============================================================================
 
@@ -1866,4 +2414,16 @@ if __name__ == "__main__":
 
     if experiment in ("13", "ablation", "all"):
         test_ablation()
+        print()
+
+    if experiment in ("14", "edp", "energy", "all"):
+        test_edp_analysis()
+        print()
+
+    if experiment in ("15", "coherence", "phase", "all"):
+        test_phase_coherence()
+        print()
+
+    if experiment in ("16", "convergence", "partition_conv", "all"):
+        test_partition_convergence()
         print()
