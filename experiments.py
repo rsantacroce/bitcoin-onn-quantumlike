@@ -21,7 +21,7 @@ from classical_onn import ClassicalONNConfig, ClassicalONNECDLP
 from ising_onn import IsingONNConfig, IsingONNECDLP
 from pollard_rho_onn import (
     PollardRhoConfig, PollardRhoONN, PollardRhoHash,
-    SmallCurve, SmallCurvePollardRho,
+    SmallCurve, SmallCurvePollardRho, SmallCurveTeskeWalk,
 )
 
 
@@ -952,6 +952,859 @@ def test_pollard_rho(trials=50, max_iters=100_000):
 
 
 # ============================================================================
+# Experiment 9: Teske's r-Adding Walk Comparison
+# ============================================================================
+
+def test_teske_comparison(trials=50, max_iters=100_000):
+    """
+    Three-way Pollard's rho comparison: ONN walk vs Hash walk vs Teske r-adding walk.
+
+    Teske's walk is the proper optimized baseline (L-factor ~1.29) that
+    addresses the weakness of comparing against the naive hash walk.
+    """
+    test_curves = [
+        ("~1K",   SmallCurve(p=1021,  a=1, b=1, Gx=0,    Gy=1, n=1042)),
+        ("~2K",   SmallCurve(p=2053,  a=1, b=1, Gx=244,  Gy=1, n=2109)),
+        ("~4K",   SmallCurve(p=4093,  a=1, b=3, Gx=4092, Gy=1, n=4163)),
+        ("~8K",   SmallCurve(p=8191,  a=1, b=1, Gx=0,    Gy=1, n=8301)),
+    ]
+
+    print("=" * 70)
+    print("EXPERIMENT 9: Teske's r-Adding Walk Comparison")
+    print(f"  {trials} trials per curve, max {max_iters} iterations")
+    print("=" * 70)
+
+    all_orders = []
+    all_onn = []
+    all_hash = []
+    all_teske = []
+    all_sqrt = []
+
+    for name, curve in test_curves:
+        sqrt_n = int(np.sqrt(curve.n))
+        onn_list, hash_list, teske_list = [], [], []
+
+        for trial in range(trials):
+            test_k = random.randint(1, curve.n - 1)
+
+            # ONN walk
+            s1 = SmallCurvePollardRho(
+                curve, test_k, use_onn_walk=True,
+                num_partitions=20, coupling_strength=0.3,
+            )
+            r1 = s1.solve(max_iterations=max_iters, verbose=False)
+            if r1 is not None:
+                onn_list.append(s1.group_ops)
+
+            # Hash walk (naive x % L)
+            s2 = SmallCurvePollardRho(
+                curve, test_k, use_onn_walk=False,
+                num_partitions=20,
+            )
+            r2 = s2.solve(max_iterations=max_iters, verbose=False)
+            if r2 is not None:
+                hash_list.append(s2.group_ops)
+
+            # Teske r-adding walk (optimized baseline)
+            s3 = SmallCurveTeskeWalk(
+                curve, test_k, num_partitions=20,
+            )
+            r3 = s3.solve(max_iterations=max_iters, verbose=False)
+            if r3 is not None:
+                teske_list.append(s3.group_ops)
+
+        onn_mean = np.mean(onn_list) if onn_list else float('inf')
+        hash_mean = np.mean(hash_list) if hash_list else float('inf')
+        teske_mean = np.mean(teske_list) if teske_list else float('inf')
+
+        all_orders.append(curve.n)
+        all_onn.append(onn_mean)
+        all_hash.append(hash_mean)
+        all_teske.append(teske_mean)
+        all_sqrt.append(sqrt_n)
+
+        print(
+            f"  {name}: n={curve.n:5d}  √n={sqrt_n:3d}  "
+            f"ONN: {len(onn_list):2d}/{trials} avg={onn_mean:6.0f}  "
+            f"Hash: {len(hash_list):2d}/{trials} avg={hash_mean:6.0f}  "
+            f"Teske: {len(teske_list):2d}/{trials} avg={teske_mean:6.0f}"
+        )
+
+    # Summary with L-factors
+    print(f"\n{'=' * 70}")
+    print("SUMMARY — L-factors (ops / √(π·n/2))")
+    print(f"{'=' * 70}")
+    print(f"{'Group':>8s}  {'√n':>6s}  {'√(πn/2)':>8s}  "
+          f"{'ONN L':>8s}  {'Hash L':>8s}  {'Teske L':>8s}  "
+          f"{'ONN/Teske':>10s}")
+    print("-" * 78)
+
+    for i, (name, curve) in enumerate(test_curves):
+        theoretical = np.sqrt(np.pi * curve.n / 2)
+        l_onn = all_onn[i] / theoretical if all_onn[i] != float('inf') else float('inf')
+        l_hash = all_hash[i] / theoretical if all_hash[i] != float('inf') else float('inf')
+        l_teske = all_teske[i] / theoretical if all_teske[i] != float('inf') else float('inf')
+        onn_vs_teske = all_onn[i] / all_teske[i] if all_teske[i] > 0 and all_teske[i] != float('inf') else float('inf')
+        print(
+            f"{curve.n:8d}  {all_sqrt[i]:6d}  {theoretical:8.1f}  "
+            f"{l_onn:8.2f}  {l_hash:8.2f}  {l_teske:8.2f}  "
+            f"{onn_vs_teske:10.2f}x"
+        )
+
+    # Plot
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
+
+    ax1.loglog(all_orders, all_onn, "^-", label="ONN Walk",
+               linewidth=2, markersize=8, color="C0")
+    ax1.loglog(all_orders, all_hash, "o-", label="Hash Walk (naive)",
+               linewidth=2, markersize=8, color="C1")
+    ax1.loglog(all_orders, all_teske, "s-", label="Teske r-adding",
+               linewidth=2, markersize=8, color="C2")
+    ax1.loglog(all_orders, all_sqrt, "k--", label="√n", linewidth=1, alpha=0.5)
+    theoretical_line = [np.sqrt(np.pi * n / 2) for n in all_orders]
+    ax1.loglog(all_orders, theoretical_line, "k:", label="√(πn/2)", linewidth=1, alpha=0.5)
+    ax1.set_xlabel("Group Order n", fontsize=12)
+    ax1.set_ylabel("Group Operations", fontsize=12)
+    ax1.set_title("Three-Way Walk Comparison", fontsize=13)
+    ax1.legend(fontsize=10)
+    ax1.grid(True, alpha=0.3, which="both")
+
+    # L-factor comparison
+    l_onn_list = [all_onn[i] / np.sqrt(np.pi * all_orders[i] / 2)
+                  for i in range(len(all_orders))]
+    l_hash_list = [all_hash[i] / np.sqrt(np.pi * all_orders[i] / 2)
+                   for i in range(len(all_orders))]
+    l_teske_list = [all_teske[i] / np.sqrt(np.pi * all_orders[i] / 2)
+                    for i in range(len(all_orders))]
+
+    ax2.plot(all_orders, l_onn_list, "^-", label="ONN Walk",
+             linewidth=2, markersize=8, color="C0")
+    ax2.plot(all_orders, l_hash_list, "o-", label="Hash Walk (naive)",
+             linewidth=2, markersize=8, color="C1")
+    ax2.plot(all_orders, l_teske_list, "s-", label="Teske r-adding",
+             linewidth=2, markersize=8, color="C2")
+    ax2.axhline(y=1.29, color="C2", linestyle="--", alpha=0.5, label="Teske theoretical (1.29)")
+    ax2.axhline(y=1.0, color="k", linestyle="--", alpha=0.3, label="L=1 (optimal)")
+    ax2.set_xlabel("Group Order n", fontsize=12)
+    ax2.set_ylabel("L-factor (ops / √(πn/2))", fontsize=12)
+    ax2.set_title("L-Factor Comparison (lower = better)", fontsize=13)
+    ax2.legend(fontsize=9)
+    ax2.grid(True, alpha=0.3)
+    ax2.set_xscale("log")
+
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/teske_comparison.png", dpi=200)
+    print(f"\nSaved teske_comparison.png")
+    plt.close(fig)
+
+    return all_onn, all_hash, all_teske
+
+
+# ============================================================================
+# Experiment 10: Partition Quality Diagnostics
+# ============================================================================
+
+def test_partition_quality(num_samples=5000, num_partitions=20):
+    """
+    Measure partition function quality for ONN walk vs Hash walk vs Teske walk.
+
+    Metrics:
+    1. Chi-squared uniformity: how evenly distributed are the partitions?
+    2. Lag-1 autocorrelation: are consecutive partition selections correlated?
+    3. Coverage rate: how many partitions are hit in the first N steps?
+    """
+    test_curves = [
+        ("~1K",   SmallCurve(p=1021,  a=1, b=1, Gx=0,    Gy=1, n=1042)),
+        ("~4K",   SmallCurve(p=4093,  a=1, b=3, Gx=4092, Gy=1, n=4163)),
+        ("~8K",   SmallCurve(p=8191,  a=1, b=1, Gx=0,    Gy=1, n=8301)),
+    ]
+
+    print("=" * 70)
+    print("EXPERIMENT 10: Partition Quality Diagnostics")
+    print(f"  {num_samples} sample points, {num_partitions} partitions")
+    print("=" * 70)
+
+    from scipy.stats import chisquare
+
+    all_results = []
+
+    for name, curve in test_curves:
+        print(f"\n--- Curve {name} (n={curve.n}) ---")
+
+        # Generate sample points by walking along the curve
+        points = []
+        P = curve.G
+        for i in range(1, num_samples + 1):
+            P = curve.add(P, curve.G)
+            if P is not None:
+                points.append(P)
+
+        if len(points) < num_samples // 2:
+            print(f"  Warning: only {len(points)} valid points generated")
+            continue
+
+        L = num_partitions
+        expected_per_bin = len(points) / L
+
+        for walk_name, partition_fn in _get_partition_functions(curve, L):
+            # Compute partitions for all points
+            partitions = [partition_fn(p) for p in points]
+
+            # 1. Chi-squared uniformity
+            observed = np.bincount(partitions, minlength=L)
+            chi2_stat, chi2_p = chisquare(observed)
+
+            # 2. Lag-1 autocorrelation
+            partitions_arr = np.array(partitions, dtype=float)
+            mean_p = np.mean(partitions_arr)
+            var_p = np.var(partitions_arr)
+            if var_p > 0:
+                autocorr = np.mean(
+                    (partitions_arr[:-1] - mean_p) * (partitions_arr[1:] - mean_p)
+                ) / var_p
+            else:
+                autocorr = 0.0
+
+            # 3. Coverage rate (fraction of partitions hit in first N steps)
+            coverage_at = {}
+            seen = set()
+            for idx, p in enumerate(partitions):
+                seen.add(p)
+                if len(seen) == L:
+                    coverage_at['full'] = idx + 1
+                    break
+                for threshold in [10, 50, 100, 500]:
+                    if idx + 1 == threshold and threshold not in coverage_at:
+                        coverage_at[threshold] = len(seen) / L
+
+            # Fill in coverage for thresholds not yet hit
+            for threshold in [10, 50, 100, 500]:
+                if threshold not in coverage_at:
+                    coverage_at[threshold] = len(set(partitions[:threshold])) / L if len(partitions) >= threshold else len(set(partitions)) / L
+
+            if 'full' not in coverage_at:
+                coverage_at['full'] = len(points)  # never achieved
+
+            result = {
+                'curve': name,
+                'walk': walk_name,
+                'chi2': chi2_stat,
+                'chi2_p': chi2_p,
+                'autocorr': autocorr,
+                'coverage_at': coverage_at,
+                'observed': observed,
+            }
+            all_results.append(result)
+
+            uniform_str = "GOOD" if chi2_p > 0.05 else "POOR"
+            print(
+                f"  {walk_name:>12s}: χ²={chi2_stat:8.1f} (p={chi2_p:.4f} {uniform_str})  "
+                f"autocorr={autocorr:+.4f}  "
+                f"cover@100={coverage_at[100]:.0%}"
+            )
+
+    # Summary table
+    print(f"\n{'=' * 70}")
+    print("SUMMARY")
+    print(f"{'=' * 70}")
+    print(f"{'Curve':>6s}  {'Walk':>12s}  {'χ²':>8s}  {'p-value':>8s}  "
+          f"{'Uniform?':>8s}  {'AutoCorr':>9s}  {'Cov@100':>8s}")
+    print("-" * 75)
+    for r in all_results:
+        uniform = "YES" if r['chi2_p'] > 0.05 else "NO"
+        print(
+            f"{r['curve']:>6s}  {r['walk']:>12s}  {r['chi2']:8.1f}  "
+            f"{r['chi2_p']:8.4f}  {uniform:>8s}  {r['autocorr']:+9.4f}  "
+            f"{r['coverage_at'][100]:8.0%}"
+        )
+
+    # Plot
+    fig, axes = plt.subplots(1, 3, figsize=(18, 5))
+
+    # Group results by walk type
+    walk_types = list(dict.fromkeys(r['walk'] for r in all_results))
+    curves_list = list(dict.fromkeys(r['curve'] for r in all_results))
+    colors = {'ONN': 'C0', 'Hash': 'C1', 'Teske': 'C2'}
+
+    # 1. Chi-squared values
+    ax = axes[0]
+    x_pos = np.arange(len(curves_list))
+    width = 0.25
+    for i, wt in enumerate(walk_types):
+        vals = [r['chi2'] for r in all_results if r['walk'] == wt]
+        if vals:
+            ax.bar(x_pos[:len(vals)] + i * width, vals, width,
+                   label=wt, color=colors.get(wt, f'C{i}'))
+    ax.set_xticks(x_pos + width)
+    ax.set_xticklabels(curves_list)
+    ax.set_ylabel("Chi-squared statistic", fontsize=11)
+    ax.set_title("Partition Uniformity (lower = better)", fontsize=12)
+    ax.legend()
+    ax.grid(True, alpha=0.3, axis='y')
+
+    # 2. Autocorrelation
+    ax = axes[1]
+    for i, wt in enumerate(walk_types):
+        vals = [abs(r['autocorr']) for r in all_results if r['walk'] == wt]
+        if vals:
+            ax.bar(x_pos[:len(vals)] + i * width, vals, width,
+                   label=wt, color=colors.get(wt, f'C{i}'))
+    ax.set_xticks(x_pos + width)
+    ax.set_xticklabels(curves_list)
+    ax.set_ylabel("|Lag-1 Autocorrelation|", fontsize=11)
+    ax.set_title("Sequential Correlation (lower = better)", fontsize=12)
+    ax.legend()
+    ax.grid(True, alpha=0.3, axis='y')
+
+    # 3. Coverage at different step counts
+    ax = axes[2]
+    thresholds = [10, 50, 100, 500]
+    # Use the ~4K curve for this plot
+    for wt in walk_types:
+        matches = [r for r in all_results if r['walk'] == wt and r['curve'] == '~4K']
+        if matches:
+            cov = matches[0]['coverage_at']
+            vals = [cov.get(t, 0) for t in thresholds]
+            ax.plot(thresholds, vals, 'o-', label=wt,
+                    linewidth=2, markersize=8, color=colors.get(wt, 'C0'))
+    ax.axhline(y=1.0, color='k', linestyle='--', alpha=0.3)
+    ax.set_xlabel("Steps", fontsize=11)
+    ax.set_ylabel("Coverage (fraction of partitions hit)", fontsize=11)
+    ax.set_title("Coverage Rate (~4K curve)", fontsize=12)
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/partition_quality.png", dpi=200)
+    print(f"\nSaved partition_quality.png")
+    plt.close(fig)
+
+    return all_results
+
+
+def _get_partition_functions(curve, L):
+    """Create partition functions for all walk types for a given curve."""
+    # ONN partition
+    N = L
+    onn_phases = np.random.uniform(0, 2 * np.pi, size=N)
+    K_coupling = 0.3
+    onn_K = np.zeros((N, N), dtype=np.float32)
+    for i in range(N - 1):
+        onn_K[i, i + 1] = K_coupling
+        onn_K[i + 1, i] = K_coupling
+    onn_K[0, N - 1] = K_coupling
+    onn_K[N - 1, 0] = K_coupling
+    onn_omega = np.random.normal(0, 0.1, size=N)
+
+    def onn_partition(P):
+        phi_inv = 0.6180339887498949
+        phases = np.zeros(N)
+        for i in range(N):
+            mixed = (P.x * (i + 1) * 2654435761) & 0xFFFFFFFF
+            phases[i] = (mixed * phi_inv * 2 * np.pi) % (2 * np.pi)
+        for _ in range(5):
+            diff = phases[np.newaxis, :] - phases[:, np.newaxis]
+            coupling = np.sum(onn_K * np.sin(diff), axis=1) / N
+            phases = (phases + 0.05 * (onn_omega + coupling)) % (2 * np.pi)
+        readout = sum(np.sin(phases[i] * (i + 1)) for i in range(N))
+        readout = readout % (2 * np.pi)
+        return int(readout / (2 * np.pi) * L) % L
+
+    def hash_partition(P):
+        return P.x % L
+
+    def teske_partition(P):
+        mixed = (P.x * 2654435761) & 0xFFFFFFFF
+        return mixed % L
+
+    return [("ONN", onn_partition), ("Hash", hash_partition), ("Teske", teske_partition)]
+
+
+# ============================================================================
+# Experiment 11: Wall-Clock Time Normalization
+# ============================================================================
+
+def test_wallclock(trials=30, max_iters=100_000):
+    """
+    Measure wall-clock time per group operation for each walk type.
+
+    The ONN walk has coupling overhead (~2x per iteration), so the
+    2.4-6.8x operation advantage may be smaller in real time.
+    """
+    test_curves = [
+        ("~1K",   SmallCurve(p=1021,  a=1, b=1, Gx=0,    Gy=1, n=1042)),
+        ("~4K",   SmallCurve(p=4093,  a=1, b=3, Gx=4092, Gy=1, n=4163)),
+        ("~8K",   SmallCurve(p=8191,  a=1, b=1, Gx=0,    Gy=1, n=8301)),
+    ]
+
+    print("=" * 70)
+    print("EXPERIMENT 11: Wall-Clock Time Normalization")
+    print(f"  {trials} trials per curve")
+    print("=" * 70)
+
+    all_results = []
+
+    for name, curve in test_curves:
+        print(f"\n--- Curve {name} (n={curve.n}) ---")
+        sqrt_n = np.sqrt(np.pi * curve.n / 2)
+
+        for walk_type in ["ONN", "Hash", "Teske"]:
+            ops_list = []
+            time_list = []
+
+            for trial in range(trials):
+                test_k = random.randint(1, curve.n - 1)
+                t0 = time.time()
+
+                if walk_type == "ONN":
+                    s = SmallCurvePollardRho(
+                        curve, test_k, use_onn_walk=True,
+                        num_partitions=20, coupling_strength=0.3,
+                    )
+                elif walk_type == "Hash":
+                    s = SmallCurvePollardRho(
+                        curve, test_k, use_onn_walk=False,
+                        num_partitions=20,
+                    )
+                else:
+                    s = SmallCurveTeskeWalk(
+                        curve, test_k, num_partitions=20,
+                    )
+
+                result = s.solve(max_iterations=max_iters, verbose=False)
+                elapsed = time.time() - t0
+
+                if result is not None:
+                    ops_list.append(s.group_ops)
+                    time_list.append(elapsed)
+
+            if ops_list:
+                avg_ops = np.mean(ops_list)
+                avg_time = np.mean(time_list)
+                time_per_op = avg_time / avg_ops * 1e6  # microseconds
+                l_factor = avg_ops / sqrt_n
+            else:
+                avg_ops = avg_time = time_per_op = l_factor = float('inf')
+
+            all_results.append({
+                'curve': name,
+                'n': curve.n,
+                'walk': walk_type,
+                'avg_ops': avg_ops,
+                'avg_time': avg_time,
+                'time_per_op_us': time_per_op,
+                'l_factor': l_factor,
+                'success': len(ops_list),
+                'trials': trials,
+            })
+
+            print(
+                f"  {walk_type:>6s}: {len(ops_list):2d}/{trials} solved  "
+                f"avg_ops={avg_ops:6.0f}  avg_time={avg_time:.3f}s  "
+                f"μs/op={time_per_op:.1f}  L={l_factor:.2f}"
+            )
+
+    # Summary
+    print(f"\n{'=' * 70}")
+    print("SUMMARY — Time-Adjusted Comparison")
+    print(f"{'=' * 70}")
+    print(f"{'Curve':>6s}  {'Walk':>6s}  {'Avg Ops':>8s}  {'Avg Time':>9s}  "
+          f"{'μs/op':>8s}  {'L-factor':>8s}  {'Time-adj L':>10s}")
+    print("-" * 72)
+
+    # Find hash time_per_op as normalization baseline for each curve
+    for r in all_results:
+        # Time-adjusted L-factor: accounts for per-operation overhead
+        # = wall_clock_time / (theoretical_ops * hash_time_per_op)
+        same_curve_hash = [x for x in all_results
+                          if x['curve'] == r['curve'] and x['walk'] == 'Hash']
+        if same_curve_hash and same_curve_hash[0]['time_per_op_us'] > 0:
+            hash_tpo = same_curve_hash[0]['time_per_op_us']
+            time_adj_l = r['avg_time'] / (np.sqrt(np.pi * r['n'] / 2) * hash_tpo * 1e-6)
+        else:
+            time_adj_l = float('inf')
+        r['time_adj_l'] = time_adj_l
+
+        print(
+            f"{r['curve']:>6s}  {r['walk']:>6s}  {r['avg_ops']:8.0f}  "
+            f"{r['avg_time']:9.3f}s  {r['time_per_op_us']:8.1f}  "
+            f"{r['l_factor']:8.2f}  {time_adj_l:10.2f}"
+        )
+
+    # Plot
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
+
+    curves_list = list(dict.fromkeys(r['curve'] for r in all_results))
+    walk_types = ["ONN", "Hash", "Teske"]
+    colors = {'ONN': 'C0', 'Hash': 'C1', 'Teske': 'C2'}
+
+    # Left: time per operation
+    x_pos = np.arange(len(curves_list))
+    width = 0.25
+    for i, wt in enumerate(walk_types):
+        vals = [r['time_per_op_us'] for r in all_results
+                if r['walk'] == wt and r['time_per_op_us'] != float('inf')]
+        if vals:
+            ax1.bar(x_pos[:len(vals)] + i * width, vals, width,
+                    label=wt, color=colors[wt])
+    ax1.set_xticks(x_pos + width)
+    ax1.set_xticklabels(curves_list)
+    ax1.set_ylabel("Microseconds per group operation", fontsize=11)
+    ax1.set_title("Per-Operation Cost", fontsize=12)
+    ax1.legend()
+    ax1.grid(True, alpha=0.3, axis='y')
+
+    # Right: time-adjusted L-factor
+    for i, wt in enumerate(walk_types):
+        vals = [r['time_adj_l'] for r in all_results
+                if r['walk'] == wt and r['time_adj_l'] != float('inf')]
+        curve_ns = [r['n'] for r in all_results
+                    if r['walk'] == wt and r['time_adj_l'] != float('inf')]
+        if vals:
+            ax2.plot(curve_ns, vals, 'o-', label=wt,
+                     linewidth=2, markersize=8, color=colors[wt])
+    ax2.axhline(y=1.0, color='k', linestyle='--', alpha=0.3, label='Optimal')
+    ax2.set_xlabel("Group Order n", fontsize=11)
+    ax2.set_ylabel("Time-adjusted L-factor", fontsize=11)
+    ax2.set_title("Wall-Clock Efficiency (lower = better)", fontsize=12)
+    ax2.legend()
+    ax2.grid(True, alpha=0.3)
+    ax2.set_xscale("log")
+
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/wallclock_comparison.png", dpi=200)
+    print(f"\nSaved wallclock_comparison.png")
+    plt.close(fig)
+
+    return all_results
+
+
+# ============================================================================
+# Experiment 12: Extended Group Order Range
+# ============================================================================
+
+def test_extended_range(trials=20, max_iters=100_000):
+    """
+    Test ONN walk vs Hash walk vs Teske walk across a wider range
+    of group orders (500 to 65K) to get reliable L-factor scaling curves.
+    """
+    # Extended set of small curves
+    extended_curves = [
+        ("~500",  SmallCurve(p=509,   a=1, b=1, Gx=0,    Gy=1, n=509)),
+        ("~1K",   SmallCurve(p=1021,  a=1, b=1, Gx=0,    Gy=1, n=1042)),
+        ("~2K",   SmallCurve(p=2053,  a=1, b=1, Gx=244,  Gy=1, n=2109)),
+        ("~4K",   SmallCurve(p=4093,  a=1, b=3, Gx=4092, Gy=1, n=4163)),
+        ("~8K",   SmallCurve(p=8191,  a=1, b=1, Gx=0,    Gy=1, n=8301)),
+        ("~16K",  SmallCurve(p=16381, a=1, b=1, Gx=0,    Gy=1, n=16421)),
+        ("~32K",  SmallCurve(p=32749, a=1, b=1, Gx=0,    Gy=1, n=32833)),
+        ("~65K",  SmallCurve(p=65521, a=1, b=1, Gx=0,    Gy=1, n=65608)),
+    ]
+
+    print("=" * 70)
+    print("EXPERIMENT 12: Extended Group Order Range")
+    print(f"  {trials} trials per curve, max {max_iters} iterations")
+    print("=" * 70)
+
+    all_orders = []
+    all_onn_l = []
+    all_hash_l = []
+    all_teske_l = []
+
+    for name, curve in extended_curves:
+        sqrt_n = np.sqrt(np.pi * curve.n / 2)
+        onn_ops, hash_ops, teske_ops = [], [], []
+
+        for trial in range(trials):
+            test_k = random.randint(1, curve.n - 1)
+
+            # ONN walk
+            s1 = SmallCurvePollardRho(
+                curve, test_k, use_onn_walk=True,
+                num_partitions=20, coupling_strength=0.3,
+            )
+            r1 = s1.solve(max_iterations=max_iters, verbose=False)
+            if r1 is not None:
+                onn_ops.append(s1.group_ops)
+
+            # Hash walk
+            s2 = SmallCurvePollardRho(
+                curve, test_k, use_onn_walk=False,
+                num_partitions=20,
+            )
+            r2 = s2.solve(max_iterations=max_iters, verbose=False)
+            if r2 is not None:
+                hash_ops.append(s2.group_ops)
+
+            # Teske walk
+            s3 = SmallCurveTeskeWalk(
+                curve, test_k, num_partitions=20,
+            )
+            r3 = s3.solve(max_iterations=max_iters, verbose=False)
+            if r3 is not None:
+                teske_ops.append(s3.group_ops)
+
+        l_onn = np.mean(onn_ops) / sqrt_n if onn_ops else float('inf')
+        l_hash = np.mean(hash_ops) / sqrt_n if hash_ops else float('inf')
+        l_teske = np.mean(teske_ops) / sqrt_n if teske_ops else float('inf')
+
+        all_orders.append(curve.n)
+        all_onn_l.append(l_onn)
+        all_hash_l.append(l_hash)
+        all_teske_l.append(l_teske)
+
+        print(
+            f"  {name}: n={curve.n:6d}  "
+            f"ONN: {len(onn_ops):2d}/{trials} L={l_onn:.2f}  "
+            f"Hash: {len(hash_ops):2d}/{trials} L={l_hash:.2f}  "
+            f"Teske: {len(teske_ops):2d}/{trials} L={l_teske:.2f}"
+        )
+
+    # Summary
+    print(f"\n{'=' * 70}")
+    print("L-FACTOR SCALING SUMMARY")
+    print(f"{'=' * 70}")
+    print(f"{'Group n':>8s}  {'ONN L':>8s}  {'Hash L':>8s}  {'Teske L':>8s}  {'ONN/Teske':>10s}")
+    print("-" * 48)
+    for i in range(len(all_orders)):
+        ratio = all_onn_l[i] / all_teske_l[i] if all_teske_l[i] > 0 and all_teske_l[i] != float('inf') else float('inf')
+        print(
+            f"{all_orders[i]:8d}  {all_onn_l[i]:8.2f}  {all_hash_l[i]:8.2f}  "
+            f"{all_teske_l[i]:8.2f}  {ratio:10.2f}x"
+        )
+
+    # Plot
+    fig, ax = plt.subplots(figsize=(10, 6))
+    ax.plot(all_orders, all_onn_l, "^-", label="ONN Walk",
+            linewidth=2, markersize=8, color="C0")
+    ax.plot(all_orders, all_hash_l, "o-", label="Hash Walk (naive)",
+            linewidth=2, markersize=8, color="C1")
+    ax.plot(all_orders, all_teske_l, "s-", label="Teske r-adding",
+            linewidth=2, markersize=8, color="C2")
+    ax.axhline(y=1.29, color="C2", linestyle="--", alpha=0.5, label="Teske theoretical (1.29)")
+    ax.axhline(y=1.0, color="k", linestyle="--", alpha=0.3, label="Optimal (L=1)")
+    ax.set_xlabel("Group Order n", fontsize=12)
+    ax.set_ylabel("L-factor (ops / √(πn/2))", fontsize=12)
+    ax.set_title("L-Factor Scaling Across Group Orders", fontsize=13)
+    ax.legend(fontsize=10)
+    ax.grid(True, alpha=0.3)
+    ax.set_xscale("log")
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/extended_range.png", dpi=200)
+    print(f"\nSaved extended_range.png")
+    plt.close(fig)
+
+    return all_orders, all_onn_l, all_hash_l, all_teske_l
+
+
+# ============================================================================
+# Experiment 13: Ablation Study — Mechanism Isolation
+# ============================================================================
+
+def test_ablation(key_bits=14, trials=10, max_iters=5000):
+    """
+    Systematically disable each quantum-inspired feature to determine
+    which mechanisms drive the speedup.
+
+    Configurations tested:
+    1. Full quantum-like ONN (all features)
+    2. No tunneling (tunneling_probability=0)
+    3. No coupling (entanglement_strength=0)
+    4. No decoherence (decoherence_rate=0)
+    5. No amplification (amplification_rate=0)
+    6. Only tunneling (no coupling, no amplification, no decoherence)
+    7. Only coupling (no tunneling, no amplification, no decoherence)
+    8. Random search baseline
+    """
+    print("=" * 70)
+    print("EXPERIMENT 13: Ablation Study — Mechanism Isolation")
+    print(f"  key_bits={key_bits}  trials={trials}  max_iters={max_iters}")
+    print("=" * 70)
+
+    configs = {
+        "Full QNN": QuantumLikeConfig(
+            num_qubits=key_bits,
+            entanglement_strength=0.3,
+            tunneling_temperature=1.5,
+            tunneling_probability=0.2,
+            decoherence_rate=0.1,
+            amplification_rate=0.01,
+            samples_per_step=50,
+        ),
+        "No Tunneling": QuantumLikeConfig(
+            num_qubits=key_bits,
+            entanglement_strength=0.3,
+            tunneling_temperature=1.5,
+            tunneling_probability=0.0,  # DISABLED
+            decoherence_rate=0.1,
+            amplification_rate=0.01,
+            samples_per_step=50,
+        ),
+        "No Coupling": QuantumLikeConfig(
+            num_qubits=key_bits,
+            entanglement_strength=0.0,  # DISABLED
+            tunneling_temperature=1.5,
+            tunneling_probability=0.2,
+            decoherence_rate=0.1,
+            amplification_rate=0.01,
+            samples_per_step=50,
+        ),
+        "No Decoherence": QuantumLikeConfig(
+            num_qubits=key_bits,
+            entanglement_strength=0.3,
+            tunneling_temperature=1.5,
+            tunneling_probability=0.2,
+            decoherence_rate=0.0,  # DISABLED
+            amplification_rate=0.01,
+            samples_per_step=50,
+        ),
+        "No Amplification": QuantumLikeConfig(
+            num_qubits=key_bits,
+            entanglement_strength=0.3,
+            tunneling_temperature=1.5,
+            tunneling_probability=0.2,
+            decoherence_rate=0.1,
+            amplification_rate=0.0,  # DISABLED
+            samples_per_step=50,
+        ),
+        "Only Tunneling": QuantumLikeConfig(
+            num_qubits=key_bits,
+            entanglement_strength=0.0,  # DISABLED
+            tunneling_temperature=1.5,
+            tunneling_probability=0.2,
+            decoherence_rate=0.0,  # DISABLED
+            amplification_rate=0.0,  # DISABLED
+            samples_per_step=50,
+        ),
+        "Only Coupling": QuantumLikeConfig(
+            num_qubits=key_bits,
+            entanglement_strength=0.3,
+            tunneling_temperature=1.5,
+            tunneling_probability=0.0,  # DISABLED
+            decoherence_rate=0.0,  # DISABLED
+            amplification_rate=0.0,  # DISABLED
+            samples_per_step=50,
+        ),
+    }
+
+    # Generate shared test keys
+    test_cases = []
+    for _ in range(trials):
+        k = random.randint(1, 2**key_bits - 1)
+        _, pub = Secp256k1.generate_keypair(k)
+        test_cases.append((k, pub))
+
+    results = {}
+
+    for config_name, config in configs.items():
+        successes = 0
+        iter_list = []
+
+        for test_key, pub in test_cases:
+            _cached_eval.cache_clear()
+            solver = QuantumLikeONNECDLP(pub, config)
+            result = solver.solve(max_iterations=max_iters, verbose=False)
+
+            if result == test_key:
+                successes += 1
+                iter_list.append(solver.iteration)
+
+        rate = successes / trials
+        avg_it = np.mean(iter_list) if iter_list else max_iters
+        results[config_name] = {
+            'success_rate': rate,
+            'avg_iters': avg_it,
+            'successes': successes,
+            'all_iters': iter_list,
+        }
+        print(f"  {config_name:>18s}: success={rate:4.0%}  avg_iters={avg_it:6.0f}")
+
+    # Random search baseline
+    random_iters = []
+    random_successes = 0
+    for test_key, pub in test_cases:
+        iters = random_search_baseline(pub, key_bits, max_iters)
+        if iters < max_iters:
+            random_successes += 1
+            random_iters.append(iters)
+    rate = random_successes / trials
+    avg_it = np.mean(random_iters) if random_iters else max_iters
+    results["Random Search"] = {
+        'success_rate': rate,
+        'avg_iters': avg_it,
+        'successes': random_successes,
+        'all_iters': random_iters,
+    }
+    print(f"  {'Random Search':>18s}: success={rate:4.0%}  avg_iters={avg_it:6.0f}")
+
+    # Summary
+    print(f"\n{'=' * 70}")
+    print("ABLATION SUMMARY")
+    print(f"{'=' * 70}")
+    full_iters = results["Full QNN"]["avg_iters"]
+    print(f"{'Configuration':>18s}  {'Success':>8s}  {'Avg Iters':>10s}  {'vs Full':>10s}  {'Impact':>10s}")
+    print("-" * 62)
+    for name, r in results.items():
+        vs_full = r['avg_iters'] / full_iters if full_iters > 0 and full_iters != float('inf') else float('inf')
+        if name == "Full QNN":
+            impact = "baseline"
+        elif vs_full > 1.5:
+            impact = "CRITICAL"
+        elif vs_full > 1.1:
+            impact = "moderate"
+        else:
+            impact = "minimal"
+        print(
+            f"{name:>18s}  {r['success_rate']:7.0%}  {r['avg_iters']:10.0f}  "
+            f"{vs_full:10.2f}x  {impact:>10s}"
+        )
+
+    # Plot
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 6))
+
+    names = list(results.keys())
+    rates = [results[n]['success_rate'] for n in names]
+    iters = [results[n]['avg_iters'] for n in names]
+
+    # Color code: full=green, ablated=orange, random=red
+    bar_colors = []
+    for n in names:
+        if n == "Full QNN":
+            bar_colors.append("C2")
+        elif n == "Random Search":
+            bar_colors.append("C3")
+        elif "Only" in n:
+            bar_colors.append("C4")
+        else:
+            bar_colors.append("C1")
+
+    # Success rates
+    y_pos = np.arange(len(names))
+    ax1.barh(y_pos, rates, color=bar_colors, alpha=0.8)
+    ax1.set_yticks(y_pos)
+    ax1.set_yticklabels(names, fontsize=9)
+    ax1.set_xlabel("Success Rate", fontsize=11)
+    ax1.set_title("Success Rate by Configuration", fontsize=12)
+    ax1.set_xlim([0, 1.1])
+    ax1.grid(True, alpha=0.3, axis='x')
+
+    # Average iterations (log scale)
+    ax2.barh(y_pos, iters, color=bar_colors, alpha=0.8)
+    ax2.set_yticks(y_pos)
+    ax2.set_yticklabels(names, fontsize=9)
+    ax2.set_xlabel("Average Iterations", fontsize=11)
+    ax2.set_title("Convergence Speed by Configuration", fontsize=12)
+    ax2.set_xscale("log")
+    ax2.grid(True, alpha=0.3, axis='x')
+
+    fig.tight_layout()
+    fig.savefig("/Users/plato/projects/bitcoin-onn-quantumlike/ablation_study.png", dpi=200)
+    print(f"\nSaved ablation_study.png")
+    plt.close(fig)
+
+    return results
+
+
+# ============================================================================
 # CLI entry point
 # ============================================================================
 
@@ -993,4 +1846,24 @@ if __name__ == "__main__":
 
     if experiment in ("8", "pollard", "rho", "all"):
         test_pollard_rho()
+        print()
+
+    if experiment in ("9", "teske", "all"):
+        test_teske_comparison()
+        print()
+
+    if experiment in ("10", "partition", "quality", "all"):
+        test_partition_quality()
+        print()
+
+    if experiment in ("11", "wallclock", "time", "all"):
+        test_wallclock()
+        print()
+
+    if experiment in ("12", "extended", "range", "all"):
+        test_extended_range()
+        print()
+
+    if experiment in ("13", "ablation", "all"):
+        test_ablation()
         print()

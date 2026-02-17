@@ -746,3 +746,128 @@ class SmallCurvePollardRho:
                 lam = 0
 
         return None
+
+
+class SmallCurveTeskeWalk:
+    """
+    Teske's r-adding walk on a small curve (optimized baseline).
+
+    Teske (2001) showed that using r precomputed points and selecting
+    the step based on hash(W.x) % r gives an L-factor of ~1.29 when
+    r >= 20 and the step points are chosen carefully.
+
+    Key improvements over the naive hash walk:
+    1. More partitions (r >= 20) for better mixing
+    2. Step points r_i*G + s_i*Q with random r_i, s_i
+    3. Negation map: if W.y > p/2, replace W with -W
+
+    This is the proper baseline for evaluating ONN walk quality.
+    """
+
+    def __init__(self, curve: SmallCurve, target_k: int,
+                 num_partitions: int = 20):
+        self.curve = curve
+        self.target_k = target_k
+        self.Q = curve.mul(target_k, curve.G)
+        self.num_partitions = num_partitions
+
+        L = num_partitions
+        self._r = [secrets.randbelow(curve.n - 1) + 1 for _ in range(L)]
+        self._s = [secrets.randbelow(curve.n - 1) + 1 for _ in range(L)]
+        self._step_points = []
+        for i in range(L):
+            rG = curve.mul(self._r[i], curve.G)
+            sQ = curve.mul(self._s[i], self.Q)
+            R = curve.add(rG, sQ)
+            self._step_points.append(R)
+
+        self.group_ops = 0
+        self.iteration = 0
+
+    def _partition(self, P) -> int:
+        """Teske's partition: use a better hash mixing than simple x % L."""
+        if P is None:
+            return 0
+        L = self.num_partitions
+        # Knuth multiplicative hash for better distribution at small x values
+        mixed = (P.x * 2654435761) & 0xFFFFFFFF
+        return mixed % L
+
+    def _neg(self, P, a, b):
+        """Apply negation map: if y > p/2, negate point and coefficients."""
+        if P is None:
+            return P, a, b
+        if P.y > self.curve.p // 2:
+            P = self.curve.neg(P)
+            a = (-a) % self.curve.n
+            b = (-b) % self.curve.n
+        return P, a, b
+
+    def _walk_step(self, W, a, b):
+        j = self._partition(W)
+        W_next = self.curve.add(W, self._step_points[j])
+        self.group_ops += 1
+        a_next = (a + self._r[j]) % self.curve.n
+        b_next = (b + self._s[j]) % self.curve.n
+        # Apply negation map
+        W_next, a_next, b_next = self._neg(W_next, a_next, b_next)
+        return W_next, a_next, b_next
+
+    def solve(self, max_iterations: int = 100_000, verbose: bool = False) -> Optional[int]:
+        """Run Pollard's rho with Teske's r-adding walk and Brent's cycle detection."""
+        n = self.curve.n
+
+        a0 = secrets.randbelow(n - 1) + 1
+        b0 = secrets.randbelow(n - 1) + 1
+        W0 = self.curve.add(
+            self.curve.mul(a0, self.curve.G),
+            self.curve.mul(b0, self.Q),
+        )
+        self.group_ops += 2
+        W0, a0, b0 = self._neg(W0, a0, b0)
+
+        tort_W, tort_a, tort_b = W0, a0, b0
+        hare_W, hare_a, hare_b = W0, a0, b0
+        power = 1
+        lam = 0
+
+        for iteration in range(max_iterations):
+            self.iteration = iteration
+
+            hare_W, hare_a, hare_b = self._walk_step(hare_W, hare_a, hare_b)
+
+            if hare_W is not None and tort_W is not None and hare_W == tort_W:
+                da = (hare_a - tort_a) % n
+                db = (tort_b - hare_b) % n
+                if db != 0:
+                    try:
+                        db_inv = pow(db, -1, n)
+                        k = (da * db_inv) % n
+                        if self.curve.mul(k, self.curve.G) == self.Q:
+                            return k
+                    except (ValueError, ZeroDivisionError):
+                        pass
+                # Restart on degenerate collision
+                a0 = secrets.randbelow(n - 1) + 1
+                b0 = secrets.randbelow(n - 1) + 1
+                W0 = self.curve.add(
+                    self.curve.mul(a0, self.curve.G),
+                    self.curve.mul(b0, self.Q),
+                )
+                self.group_ops += 2
+                W0, a0, b0 = self._neg(W0, a0, b0)
+                tort_W, tort_a, tort_b = W0, a0, b0
+                hare_W, hare_a, hare_b = W0, a0, b0
+                power = 1
+                lam = 0
+                continue
+
+            lam += 1
+            if lam == power:
+                tort_W = hare_W
+                tort_a = hare_a
+                tort_b = hare_b
+                power *= 2
+                lam = 0
+
+        return None
