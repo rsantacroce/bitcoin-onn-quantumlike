@@ -5,18 +5,18 @@
 % ============================================================================
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
+\usepackage{lmodern}              % Scalable fonts (fixes microtype expansion)
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{mathtools}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{hyperref}
 \usepackage[margin=1in]{geometry}
-\usepackage{enumitem}
+% enumitem not available in texlive-basic; use \setlength for compact lists
 \usepackage{caption}
 \usepackage{subcaption}
 \usepackage{xcolor}
-\usepackage{algorithm}
-\usepackage{algpseudocode}
+% algorithm/algpseudocode not in texlive-basic; pseudocode via lstlisting
 \usepackage{cite}
 \usepackage{url}
 \usepackage{microtype}
@@ -177,7 +177,7 @@ emerged as unconventional computing substrates for combinatorial
 optimization~\cite{csaba2020, todri2024}. They are natural candidates
 for several reasons:
 
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item \textbf{Phase-amplitude duality.} Oscillator phases map to
   qubit-like probability amplitudes via
   $P(0) = (1 + \cos\theta)/2$~\cite{csaba2020}. While suggestive,
@@ -206,7 +206,7 @@ for several reasons:
 
 \subsection{Contributions}
 
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item First systematic comparison of three ONN architectures for ECDLP
   across sixteen experiments.
 \item Empirical demonstration that ONN dynamics improve the constant
@@ -387,7 +387,7 @@ precomputed random steps. We replace the standard hash-based partition
 $f(W) = W_x \bmod L$ with an ONN-driven partition operating in three
 stages:
 
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item \textbf{Deterministic seeding.} The point's $x$-coordinate seeds
   $N$ oscillator phases via Knuth's multiplicative hash
   (constant $2654435761$)~\cite{knuth1997} and golden ratio modulation:
@@ -690,7 +690,7 @@ achieve an EDP six orders of magnitude \emph{better} than the CPU hash
 walk, while a photonic implementation~\cite{honjo2021} could reach
 eight orders of magnitude improvement. Projected speedups:
 
-\begin{itemize}[leftmargin=*,itemsep=2pt]
+\begin{itemize}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item \textbf{CMOS ASIC}: ${\sim}1{,}058\times$ wall-clock speedup
   over CPU hash walk
 \item \textbf{Photonic ONN}: ${\sim}10{,}583\times$ wall-clock speedup
@@ -807,7 +807,7 @@ $2^{256}$-dimensional Hilbert space.
 
 Three independent results establish the fundamental barrier:
 
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item \textbf{BQP-completeness}~\cite{babbush2023}: Simulating $2^n$
   coupled harmonic oscillators is BQP-complete. For ECDLP, this means
   $2^{256}$ physical oscillators would be needed for true quantum
@@ -889,7 +889,7 @@ count and wall-clock time.
 
 \subsection{Limitations}
 
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item \textbf{Small scale}: Results on groups of order $10^3$--$10^4$
   may not extrapolate. All walks fail at $n \geq 16$K.
 \item \textbf{Wall-clock overhead}: $36.7\times$ more per operation in
@@ -913,7 +913,7 @@ This paper provides the first rigorous characterization of Oscillatory
 Neural Networks applied to ECDLP. Across sixteen experiments, we
 demonstrated:
 
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item \textbf{Quantum-like ONN}: $7$--$16\times$ speedup over random
   search at 12--16 bit, with scaling exponent $0.7$. Does not scale
   past the GGM bound~\cite{shoup1997}.
@@ -1473,7 +1473,7 @@ python3 experiments.py 16  # Partition convergence
 All figures are generated automatically by the experiment scripts
 and saved as PNG files:
 
-\begin{itemize}[leftmargin=*,itemsep=1pt]
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
 \item \texttt{scaling\_comparison.png} --- QNN vs.\ random search
 \item \texttt{three\_way\_comparison.png} --- Three-way comparison
 \item \texttt{ising\_comparison.png} --- Four-way with Ising machine

@@ -268,3 +268,55 @@ Here are the most promising avenues, ranked by potential impact:
 > **Quantum-inspired oscillatory neural networks produce measurably superior random walk functions for Pollard's rho (L ≈ 2.0 vs 3–5 for hash walks), with the advantage driven primarily by tunneling dynamics, but practical realization requires hardware acceleration to overcome the 15x software overhead — making photonic/analog ONN implementation the critical open problem.**
 
 The most immediately publishable finding is the **ablation result showing destructive mechanism interference**, as it has implications for how bio-inspired/quantum-inspired algorithms are designed: more mechanisms ≠ better performance.
+
+All done. Here's a summary of what was created:
+
+**New files (10 total, committed as `071615d`):**
+
+1. **`shor_onn.py`** — ONN-based period-finding module implementing Kuramoto phase encoding + FFT period extraction
+2. **`factoring_onn.py`** — ONN-enhanced Pollard's rho for integer factoring, Fermat's method, and trial division baselines
+3. **`factoring_experiments.py`** — 6 experiments with matplotlib figures and CLI dispatch (`python3 factoring_experiments.py all`)
+4. **`PAPER_FACTORING.tex`** — Standalone LaTeX paper (~700 lines, 19 references)
+5. **6 PNG figures** — One per experiment
+
+**Key experimental findings:**
+
+| Experiment | Result |
+|---|---|
+| 1. Period-Finding | 100% accuracy only for N<36; fails systematically beyond N≈100 |
+| 2. DFT Resolution | Coupling provides NO improvement over raw DFT; success depends on K being a multiple of period r |
+| 3. Pollard's Rho | Mixed ONN vs standard results (0.55x–1.53x); problem-dependent, unlike consistent ECDLP improvement |
+| 4. Scaling | Period-finding fails at ~15 bits; Pollard's rho scales O(N^{1/4}) for both variants |
+| 5. Ablation | No single ONN component dominates; Knuth hash provides most partition quality |
+| 6. Combined | Pollard's rho dominates for large N; period-finding only competitive at N≤35 |
+
+**Core thesis:** The barrier is state preparation (sequential modular exponentiation), not the Fourier transform. ONNs cannot weaken RSA or factoring-based cryptosystems.
+
+Everything is committed and pushed. Is there anything else you'd like me to do with the factoring paper or the existing ECDLP papers?
+
+Looks like you're back! Everything from the previous session is committed and pushed. The factoring paper and all supporting code/experiments are complete. Let me know if you'd like any changes or want to work on something else.
+
+Got it, ready when you are. What would you like to work on next?
+
+Standing by. What's next?
+
+All work from the previous session is complete. Here's a summary of what was accomplished:
+
+**Completed deliverables:**
+- `shor_onn.py` — ONN-based period-finding for Shor's algorithm
+- `factoring_onn.py` — ONN-enhanced Pollard's rho + Fermat's method + trial division baselines
+- `factoring_experiments.py` — 6 experiments with CLI dispatch and matplotlib output
+- `PAPER_FACTORING.tex` — Full LaTeX paper with actual experimental data
+- 6 PNG experiment figures
+- All committed (`071615d`) and pushed to `git@github.com:rsantacroce/onn-crypto-search.git`
+
+**Key findings from the paper:**
+- ONN period-finding works for N < 36 but fails beyond ~15 bits — the barrier is sequential state preparation (O(K) modular exponentiations), not the QFT
+- ONN-enhanced Pollard's rho shows mixed, problem-dependent results (0.55x–1.53x vs standard) — unlike the more consistent improvement seen in the ECDLP companion paper
+- No single ONN component (coupling, tunneling, decoherence) dominates the ablation
+
+The working tree is clean and up to date with origin/main. Let me know what you'd like to work on next.
+
+All work from the previous session is complete. The paper, code, experiments, and figures have all been committed and pushed. Standing by for your next request.
+
+All work is complete — the paper, code, experiments, and figures have been committed and pushed. Let me know what you'd like to work on next.

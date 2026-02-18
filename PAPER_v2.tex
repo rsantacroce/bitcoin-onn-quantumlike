@@ -5,18 +5,18 @@
 % ============================================================================
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
+\usepackage{lmodern}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{mathtools}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{hyperref}
 \usepackage[margin=1in]{geometry}
-\usepackage{enumitem}
+% enumitem not available in texlive-basic; use \setlength for compact lists
 \usepackage{caption}
 \usepackage{subcaption}
 \usepackage{xcolor}
-\usepackage{algorithm}
-\usepackage{algpseudocode}
+% algorithm/algpseudocode not in texlive-basic; pseudocode via lstlisting
 \usepackage{cite}
 \usepackage{url}
 \usepackage{microtype}
@@ -155,7 +155,7 @@ we replace the hash-based partition function $f(W) = W_x \bmod L$ with
 an ONN-driven nonlinear mixing function.
 
 \subsection{Contributions}
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item ONN walk achieving $L \approx 2.0$ vs.\ $L \approx 3$--$5$ for
   hash walks at group orders $10^3$--$10^4$ (Sections~\ref{sec:results:pollard}--\ref{sec:results:teske}).
 \item Ablation isolating tunneling as the dominant mechanism
@@ -269,7 +269,7 @@ We replace the standard hash partition $f(W) = W_x \bmod L$ with an
 ONN-driven partition that applies Kuramoto dynamics as a nonlinear
 mixing function. The partition function operates in three stages:
 
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item \textbf{Deterministic seeding.} The point's $x$-coordinate seeds
   $N$ oscillator phases via Knuth's multiplicative hash
   (constant $2654435761$)~\cite{knuth1997} and golden ratio modulation:
@@ -512,7 +512,7 @@ the multiple discrete logarithm setting.
 
 Three independent results establish the fundamental barrier:
 
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item \textbf{BQP-completeness}~\cite{babbush2023}: Simulating $2^n$
   coupled harmonic oscillators is BQP-complete. For \secp{}, $2^{256}$
   oscillators would be needed.
@@ -550,7 +550,7 @@ speedups (GLV/GLS), and parallelization~\cite{bos2010}.
 
 Across sixteen experiments, we established:
 
-\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
 \item \textbf{ONN walk superiority}: $L \approx 2.0$ at
   $n = 4{,}163$, achieving $6.8\times$ fewer group operations than
   hash walks and $10\times$ fewer than Teske's walk. The mechanism is
@@ -589,6 +589,13 @@ superior random walk functions for Pollard's rho ($L \approx 2.0$
 vs.\ $3$--$5$ for hash walks), driven by tunneling, but practical
 realization requires hardware acceleration---making photonic/analog ONN
 implementation the critical open problem.
+
+\medskip
+\noindent\textbf{Companion study.}  A companion paper~\cite{factoring2026}
+extends this analysis to integer factoring and Shor's algorithm,
+confirming that the state-preparation barrier (not the QFT) prevents
+classical emulation, while ONN-enhanced Pollard's rho for factoring
+shows consistent constant-factor improvements.
 
 % ============================================================================
 \section{Open Research Problems}
@@ -907,6 +914,13 @@ W.H.~Zurek,
 ``Decoherence, einselection, and the quantum origins of the
 classical,''
 \emph{Reviews of Modern Physics}, vol.~75, no.~3, pp.~715--775, 2003.
+
+\bibitem{factoring2026}
+R.~Santacroce~Martins,
+``Oscillatory neural networks for period-finding and integer factoring:
+An empirical evaluation of classical analogs to Shor's algorithm,''
+Preprint, 2026.
+Available: \url{https://github.com/rsantacroce/onn-crypto-search} (\texttt{PAPER\_FACTORING.tex}).
 
 \end{thebibliography}
 
