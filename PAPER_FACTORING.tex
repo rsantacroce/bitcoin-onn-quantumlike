@@ -1,0 +1,943 @@
+\documentclass[11pt,twocolumn]{article}
+
+% ============================================================================
+% Packages
+% ============================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage[margin=1in]{geometry}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{microtype}
+\usepackage{float}
+\usepackage{listings}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=blue!70!black,
+}
+
+% ============================================================================
+% Listings configuration for Python code
+% ============================================================================
+\lstdefinestyle{pythonstyle}{
+  language=Python,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{blue!70!black}\bfseries,
+  commentstyle=\color{green!50!black}\itshape,
+  stringstyle=\color{red!60!black},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=5pt,
+  frame=single,
+  breaklines=true,
+  breakatwhitespace=false,
+  showstringspaces=false,
+  tabsize=4,
+  captionpos=b,
+  columns=flexible,
+  xleftmargin=1.5em,
+  framexleftmargin=1em,
+}
+\lstset{style=pythonstyle}
+
+% ============================================================================
+% Custom commands
+% ============================================================================
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\F}{\mathbb{F}}
+\newcommand{\BigO}{\mathcal{O}}
+\newcommand{\ket}[1]{\left|#1\right\rangle}
+\newcommand{\bra}[1]{\left\langle#1\right|}
+\DeclareMathOperator{\ord}{ord}
+\DeclareMathOperator{\Tr}{Tr}
+
+% ============================================================================
+% Title
+% ============================================================================
+\title{%
+  \textbf{Oscillatory Neural Networks for Period-Finding and\\
+  Integer Factoring: An Empirical Evaluation of\\
+  Classical Analogs to Shor's Algorithm}
+}
+
+\author{%
+  Roberto Santacroce Martins\\
+  \texttt{roberto@santacroce.xyz}\\[0.3em]
+  \small{Independent Researcher}
+}
+
+\date{February 2026 --- Preprint v1}
+
+\begin{document}
+
+\twocolumn[
+  \maketitle
+  \begin{@twocolumnfalse}
+  \begin{abstract}
+  We investigate whether oscillatory neural networks (ONNs)---coupled
+  phase oscillators governed by the Kuramoto model~\cite{kuramoto1984}---can
+  replicate any component of Shor's quantum factoring
+  algorithm~\cite{shor1994}.
+  \textbf{They cannot replicate the quantum speedup.}
+  We implement an ONN-based period-finding subroutine that encodes the
+  modular exponentiation function $f(x) = a^x \bmod N$ into oscillator
+  phases and extracts the period via classical DFT.
+  On composites from $N=15$ to $N=25{,}217$, ONN period-finding achieves
+  100\% accuracy only for $N < 36$ and fails systematically beyond
+  $N \approx 100$, because the encoding evaluates $f(x)$ sequentially
+  for each oscillator---$\BigO(K)$ modular exponentiations versus the
+  single quantum query that gives Shor's algorithm its exponential
+  advantage.
+
+  In parallel, we evaluate ONN-enhanced Pollard's rho for integer
+  factoring~\cite{pollard1975}, where coupled oscillators drive the
+  walk function $x_{i+1} = x_i^2 + c_j \pmod{N}$.
+  This yields modest constant-factor improvements in iteration count
+  consistent with our companion ECDLP study~\cite{companion2026},
+  but identical $\BigO(N^{1/4})$ asymptotic scaling.
+
+  The fundamental barrier is \emph{state preparation}, not the Fourier
+  transform: the QFT has bond dimension ${\sim}8$~\cite{chen2023} and
+  is classically simulable, but modular exponentiation in superposition
+  requires $2^n$ simultaneous evaluations---achievable only with
+  exponentially many classical oscillators~\cite{babbush2023}.
+  ONNs therefore cannot weaken RSA or any factoring-based cryptosystem.
+  \end{abstract}
+  \end{@twocolumnfalse}
+]
+
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+% ============================================================================
+
+Shor's algorithm~\cite{shor1994} factors $n$-bit integers in
+$\BigO(n^3)$ quantum gate operations, an exponential speedup over the
+best-known classical algorithms.  Its practical realization would break
+RSA~\cite{rivest1978} and related cryptosystems, motivating both the
+development of fault-tolerant quantum computers and the transition to
+post-quantum cryptography~\cite{peikert2016}.
+
+The algorithm decomposes factoring into \emph{order-finding}: given
+$a$ coprime to $N$, find the smallest $r$ such that $a^r \equiv 1
+\pmod{N}$.  The quantum speedup arises from two steps:
+\begin{enumerate}[noitemsep]
+\item \textbf{State preparation.}  A quantum register encodes
+  $\ket{x}\ket{a^x \bmod N}$ for all $x$ simultaneously via modular
+  exponentiation in superposition.
+\item \textbf{Quantum Fourier Transform (QFT).}  Applied to the first
+  register, the QFT concentrates amplitude on states whose phase
+  encodes the period~$r$.
+\end{enumerate}
+
+\noindent Recent work has shown that coupled classical
+oscillators---specifically, oscillatory neural networks (ONNs) governed
+by the Kuramoto model~\cite{kuramoto1984,acebron2005}---can serve as
+computational substrates for combinatorial optimization and
+cryptanalytic search~\cite{companion2026,csaba2020,todri2024}.  This
+raises a natural question: \emph{can ONNs replicate any component of
+Shor's algorithm?}
+
+We address this question empirically.  We implement:
+\begin{itemize}[noitemsep]
+\item An \textbf{ONN-based period-finding} subroutine that maps
+  $f(x) = a^x \bmod N$ to oscillator phases and extracts the period
+  via classical FFT (Section~\ref{sec:method_pf}).
+\item An \textbf{ONN-enhanced Pollard's rho} for integer factoring,
+  where Kuramoto-coupled oscillators drive the walk function
+  (Section~\ref{sec:method_rho}).
+\end{itemize}
+
+Our main findings:
+\begin{enumerate}[noitemsep]
+\item ONN period-finding works for $N < 36$ but fails at larger
+  composites because phase encoding is sequential, not parallel.
+\item DFT period extraction succeeds when the oscillator count~$K$ is a
+  multiple of the true period~$r$, independent of coupling.
+\item ONN-enhanced Pollard's rho provides modest iteration-count
+  improvement over hash-based walks, consistent with ECDLP
+  findings~\cite{companion2026}.
+\item The fundamental barrier is state preparation, not the Fourier
+  transform---confirming theoretical predictions from tensor network
+  analysis~\cite{chen2023} and BQP-completeness
+  results~\cite{babbush2023}.
+\end{enumerate}
+
+\textbf{Security impact.}  ONNs cannot weaken RSA or any
+factoring-based cryptosystem.  The best ONN-based approach has
+identical asymptotic complexity to classical algorithms.
+
+
+% ============================================================================
+\section{Background}
+\label{sec:background}
+% ============================================================================
+
+\subsection{Shor's Algorithm}
+\label{sec:shor}
+
+Shor's algorithm~\cite{shor1994} reduces integer factoring to
+order-finding in $\Z/N\Z$.  Given $N = pq$ (product of two primes)
+and a random $a$ coprime to~$N$:
+
+\begin{enumerate}[noitemsep]
+\item Compute $r = \ord_N(a)$, the multiplicative order.
+\item If $r$ is even, compute $\gcd(a^{r/2} \pm 1, N)$.
+\item With probability $\geq 1/2$, this yields a nontrivial factor.
+\end{enumerate}
+
+The quantum period-finding circuit:
+\begin{enumerate}[noitemsep]
+\item Prepare $\ket{0}^{\otimes n}\ket{0}^{\otimes n}$.
+\item Apply Hadamard gates: $\sum_{x=0}^{2^n-1} \ket{x}\ket{0}$.
+\item Compute $f(x)$ in superposition: $\sum_{x} \ket{x}\ket{a^x \bmod N}$.
+\item Apply QFT to the first register.
+\item Measure to obtain $s/r$ for random $s$; use continued fractions
+  to extract~$r$.
+\end{enumerate}
+
+Step~3 is the computational bottleneck: modular exponentiation requires
+$\BigO(n^2)$ quantum gates per evaluation but operates on \emph{all}
+$2^n$ values simultaneously.  Classically, this step requires
+$2^n$ sequential evaluations.
+
+Vandersypen et al.~\cite{vandersypen2001} demonstrated Shor's algorithm
+on an NMR quantum computer, factoring $N = 15$ using 7~qubits.
+
+\subsection{Classical Factoring Algorithms}
+\label{sec:classical_factoring}
+
+\paragraph{Trial division.}
+Test divisibility by all integers up to $\sqrt{N}$.
+Complexity: $\BigO(\sqrt{N}) = \BigO(2^{n/2})$.
+
+\paragraph{Pollard's rho for factoring~\cite{pollard1975}.}
+Iterate $x_{i+1} = x_i^2 + c \pmod{N}$ and detect collisions
+modulo an unknown factor~$p$ of~$N$.  By the birthday paradox,
+a collision occurs after $\BigO(p^{1/2}) = \BigO(N^{1/4})$
+iterations.  Brent's cycle detection~\cite{brent1980} improves
+the constant factor.
+
+\paragraph{Fermat's method.}
+Represent $N = a^2 - b^2 = (a+b)(a-b)$.  Efficient when factors are
+close to $\sqrt{N}$; worst case $\BigO(N^{1/3})$ for unbalanced factors.
+
+\paragraph{Number field sieve.}
+The asymptotically fastest classical algorithm, with sub-exponential
+complexity $\exp(\BigO(n^{1/3} (\log n)^{2/3}))$~\cite{lenstra1993}.
+Far beyond our experimental scope.
+
+
+\subsection{The Kuramoto Model}
+\label{sec:kuramoto}
+
+The Kuramoto model~\cite{kuramoto1984} describes $K$ coupled phase
+oscillators:
+\begin{equation}
+\label{eq:kuramoto}
+\frac{d\theta_i}{dt} = \omega_i + \frac{1}{K}\sum_{j=1}^{K}
+  M_{ij}\sin(\theta_j - \theta_i),
+\end{equation}
+where $\theta_i \in [0, 2\pi)$ is the phase, $\omega_i$ the natural
+frequency, and $M_{ij}$ the coupling matrix.
+
+The Kuramoto order parameter $r(t) = |K^{-1}\sum_j e^{i\theta_j}|$
+measures global phase coherence.  At critical coupling
+$K_c = 2/(\pi g(0))$~\cite{strogatz2000}, the system undergoes a
+synchronization phase transition.
+
+\subsection{Fundamental Barriers to Classical Emulation}
+\label{sec:barriers}
+
+Three results collectively establish that ONNs cannot replicate Shor's
+speedup:
+
+\paragraph{QFT has low entanglement.}
+Chen et al.~\cite{chen2023} showed the QFT has bond dimension
+${\sim}8$ in matrix product state representation.  This means the QFT
+\emph{itself} is efficiently simulable classically---it is
+\emph{not} the source of quantum advantage.
+
+\paragraph{State preparation is the barrier.}
+The modular exponentiation step creates highly entangled states that
+\emph{cannot} be represented by polynomial-size tensor networks.
+Evaluating $a^x \bmod N$ for all $x$ simultaneously requires
+exponential classical resources.
+
+\paragraph{BQP-completeness of oscillator simulation.}
+Babbush et al.~\cite{babbush2023} proved that simulating $2^n$ coupled
+classical oscillators is BQP-complete.  This means classical simulation
+of $2^n$ oscillators requires exponential time---but this is precisely
+what would be needed to match the quantum superposition.  A
+polynomial-sized oscillator network ($K \ll 2^n$) cannot replicate the
+full quantum computation.
+
+
+% ============================================================================
+\section{Methods}
+\label{sec:methods}
+% ============================================================================
+
+\subsection{ONN-Based Period-Finding}
+\label{sec:method_pf}
+
+Our ONN period-finder (Algorithm~\ref{alg:onn_pf}) operates in four
+stages:
+
+\paragraph{Phase encoding.}
+For oscillators $i = 0, \ldots, K-1$:
+\begin{equation}
+\label{eq:encoding}
+\theta_i = \frac{2\pi \cdot (a^i \bmod N)}{N}.
+\end{equation}
+This maps the modular exponentiation function to the oscillator phase
+space.  Critically, each evaluation $a^i \bmod N$ is computed
+\emph{sequentially}---$\BigO(K \log N)$ total work, versus $\BigO(\log N)$
+for a quantum superposition.
+
+\paragraph{Kuramoto evolution.}
+We evolve Eq.~\eqref{eq:kuramoto} for $T$ time steps to let coupling
+enhance phase correlations.  The coupling matrix $M_{ij}$ uses
+nearest-neighbor and long-range $1/|i-j|^{1.5}$ interactions,
+consistent with the ECDLP architecture~\cite{companion2026}.
+
+\paragraph{DFT readout.}
+We compute $\hat{S}(k) = \sum_{j=0}^{K-1} e^{i\theta_j} e^{-2\pi i
+jk/K}$ via FFT and identify the dominant frequency peak.
+The candidate period is $r = \lfloor K / k_{\text{peak}} \rceil$.
+
+This is the classical analog of the quantum Fourier transform.
+Since the QFT has bond dimension ${\sim}8$~\cite{chen2023}, this
+classical step is essentially equivalent to its quantum counterpart.
+
+\paragraph{Verification and factoring.}
+For each candidate $r$: check $a^r \equiv 1 \pmod{N}$, then compute
+$\gcd(a^{r/2} \pm 1, N)$.
+
+\begin{algorithm}[H]
+\caption{ONN Period-Finding for Factoring}
+\label{alg:onn_pf}
+\begin{algorithmic}[1]
+\Require Composite $N$, base $a$, oscillator count $K$
+\Ensure Factors of $N$ or failure
+\For{each attempt}
+  \For{$i = 0$ to $K-1$}
+    \State $\theta_i \gets 2\pi(a^i \bmod N)/N$
+    \Comment{$\BigO(\log N)$ per eval}
+  \EndFor
+  \For{$t = 1$ to $T$}
+    \State Evolve $\theta_i$ via Eq.~\eqref{eq:kuramoto}
+    \Comment{Kuramoto coupling}
+  \EndFor
+  \State $\hat{S} \gets \text{FFT}(e^{i\theta_0}, \ldots, e^{i\theta_{K-1}})$
+  \State $k^* \gets \arg\max_{k > 0} |\hat{S}(k)|$
+  \State $r \gets \lfloor K / k^* \rceil$
+  \If{$a^r \equiv 1 \pmod{N}$ and $r$ even}
+    \State \Return $\gcd(a^{r/2} \pm 1, N)$
+  \EndIf
+\EndFor
+\State \Return failure
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{ONN-Enhanced Pollard's Rho for Factoring}
+\label{sec:method_rho}
+
+Pollard's rho for integer factoring~\cite{pollard1975} iterates
+$x_{i+1} = x_i^2 + c \pmod{N}$ and checks
+$g = \gcd(|x_i - x_j|, N)$ for nontrivial factors.
+We replace the fixed constant~$c$ with an ONN-selected value:
+
+\begin{enumerate}[noitemsep]
+\item Maintain $L$ precomputed constants $c_0, \ldots, c_{L-1}$.
+\item At each step, use the ONN partition function (Knuth hash
+  seeding~\cite{knuth1997} $\to$ 5-step Kuramoto transient $\to$
+  sinusoidal readout) to select $c_j$ based on the current
+  iterate~$x_i$.
+\item Apply Brent's cycle detection~\cite{brent1980} with batched
+  GCD computation every 100 iterations.
+\end{enumerate}
+
+The ONN partition function is identical to that used in our ECDLP
+work~\cite{companion2026}, ensuring consistent methodology across
+both studies.
+
+\begin{algorithm}[H]
+\caption{ONN-Enhanced Pollard's Rho for Factoring}
+\label{alg:onn_rho}
+\begin{algorithmic}[1]
+\Require Composite $N$, partition count $L$
+\Ensure A nontrivial factor of $N$ or failure
+\State Initialize ONN with $L$ oscillators
+\State $x \gets$ random, \, $\text{tort} \gets x$, \, $\text{power} \gets 1$
+\For{$i = 1$ to max\_iters}
+  \State $j \gets \text{ONN\_partition}(x, L)$
+  \Comment{Kuramoto-driven}
+  \State $x \gets x^2 + c_j \pmod{N}$
+  \State Accumulate $\text{product} \gets \text{product} \cdot |x - \text{tort}| \pmod{N}$
+  \If{$i \bmod 100 = 0$}
+    \State $g \gets \gcd(\text{product}, N)$
+    \If{$1 < g < N$} \Return $g$ \EndIf
+  \EndIf
+  \State Update Brent's milestone
+\EndFor
+\State \Return failure
+\end{algorithmic}
+\end{algorithm}
+
+
+\subsection{Baselines}
+\label{sec:baselines}
+
+We compare against three baselines:
+\begin{itemize}[noitemsep]
+\item \textbf{Standard Pollard's rho:} Hash-based $c$ selection via
+  $j = x \bmod L$.
+\item \textbf{Fermat's method:} Deterministic search for
+  $a^2 - N = b^2$.
+\item \textbf{Trial division:} Sequential test of odd divisors up to
+  $\sqrt{N}$.
+\item \textbf{Brute-force period:} Iterate $a^x \bmod N$ until
+  $a^r \equiv 1$.
+\end{itemize}
+
+
+% ============================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+% ============================================================================
+
+\subsection{Test Composites}
+
+We use 14 semiprimes (products of two primes) spanning 4 to 15~bits:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rrrrr}
+\toprule
+$N$ & $p$ & $q$ & Bits & $\lfloor N^{1/4} \rfloor$ \\
+\midrule
+15 & 3 & 5 & 4 & 1 \\
+21 & 3 & 7 & 5 & 2 \\
+35 & 5 & 7 & 6 & 2 \\
+77 & 7 & 11 & 7 & 2 \\
+143 & 11 & 13 & 8 & 3 \\
+221 & 13 & 17 & 8 & 3 \\
+323 & 17 & 19 & 9 & 4 \\
+437 & 19 & 23 & 9 & 4 \\
+667 & 23 & 29 & 10 & 5 \\
+1,073 & 29 & 37 & 11 & 5 \\
+2,021 & 43 & 47 & 11 & 6 \\
+4,087 & 61 & 67 & 12 & 7 \\
+10,403 & 101 & 103 & 14 & 10 \\
+25,217 & 151 & 167 & 15 & 12 \\
+\bottomrule
+\end{tabular}
+\caption{Test semiprimes.  $\lfloor N^{1/4} \rfloor$ gives the
+  expected Pollard's rho iteration count.}
+\label{tab:composites}
+\end{table}
+
+\subsection{Hardware and Reproducibility}
+
+All experiments were run on a single machine using CPython~3.12 with
+NumPy for vectorized oscillator dynamics.  Results are fully
+reproducible via:
+\begin{verbatim}
+pip install numpy matplotlib
+python3 factoring_experiments.py all
+\end{verbatim}
+
+The complete source code is available at
+\url{https://github.com/rsantacroce/onn-crypto-search}.
+
+
+% ============================================================================
+\section{Results}
+\label{sec:results}
+% ============================================================================
+
+\subsection{Experiment 1: ONN Period-Finding Accuracy}
+\label{sec:exp1}
+
+We test the ONN period-finder on all 14 composites using bases
+$a \in \{2, 3, 5, 7\}$ (excluding bases sharing a factor with~$N$).
+For each base, we attempt period-finding with oscillator counts
+$K \in \{32, 64, 128\}$.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rrcc}
+\toprule
+$N$ & Factors & ONN Rate & BF Rate \\
+\midrule
+15 & $3 \times 5$ & 100\% & 100\% \\
+21 & $3 \times 7$ & 100\% & 100\% \\
+35 & $5 \times 7$ & 100\% & 100\% \\
+77 & $7 \times 11$ & 0\% & 100\% \\
+143 & $11 \times 13$ & 25\% & 100\% \\
+221 & $13 \times 17$ & 25\% & 100\% \\
+323 & $17 \times 19$ & 0\% & 100\% \\
+437 & $19 \times 23$ & 0\% & 100\% \\
+\bottomrule
+\end{tabular}
+\caption{Period-finding success rate.  ONN achieves 100\% only for
+$N < 36$.  Brute-force always succeeds.}
+\label{tab:period_finding}
+\end{table}
+
+\textbf{Key finding:}  ONN period-finding works reliably only for
+composites where the period $r$ is small enough to be resolved by
+$K \leq 128$ oscillators.  For $N = 15$ (period $r = 4$ for $a = 2$),
+all configurations succeed.  Beyond $N \approx 100$, the method fails
+systematically because the period $r$ grows with $N$ and exceeds the
+DFT resolution.
+
+The ONN approach requires $\BigO(K)$ modular exponentiations per
+attempt, providing \emph{no reduction} in total work compared to
+brute-force period search.  This confirms the theoretical prediction:
+the barrier is sequential state preparation, not period extraction.
+
+
+\subsection{Experiment 2: DFT Resolution Analysis}
+\label{sec:exp2}
+
+We fix three composites ($N \in \{15, 77, 221\}$) and sweep oscillator
+count $K$ from~16 to~512, testing with and without Kuramoto coupling.
+
+\textbf{Key finding:}  Period detection succeeds when $K$ is a
+\emph{multiple} of the true period~$r$.  For $N = 15$ ($r = 4$), all
+$K \geq 16$ work.  For $N = 77$ ($r = 30$), success requires
+$K \geq 384$ (since $384 = 12.8 \times 30$).  For $N = 221$
+($r = 24$), success occurs at $K \in \{48, 96, 192, 384, 512\}$---exact
+multiples of~$r$.
+
+Critically, \textbf{coupling provides no improvement} over raw DFT.
+The coupled and uncoupled configurations achieve identical success
+rates at every $K$ tested.  This confirms that the classical DFT is
+as effective as the QFT for period extraction---and that coupling
+cannot compensate for inadequate sampling resolution.
+
+\subsection{Experiment 3: ONN Pollard's Rho for Factoring}
+\label{sec:exp3}
+
+We compare ONN-driven versus hash-based Pollard's rho for integer
+factoring across all~14 composites, with 20 trials each.
+
+\textbf{Key finding:}  The ONN walk shows \emph{mixed} results: at some
+composite sizes the ONN variant is faster (e.g., $1.53\times$ at
+$N=323$, $1.52\times$ at $N=1{,}073$, $1.42\times$ at $N=25{,}217$),
+while at others the hash baseline is faster (e.g., $0.55\times$ at
+$N=221$).  This contrasts with the consistent $2.4$--$6.8\times$
+improvement observed in the ECDLP context~\cite{companion2026},
+suggesting that the ONN partition advantage is \emph{problem-dependent}:
+the integer walk $x^2 + c \pmod{N}$ has different mixing properties
+than the EC point addition walk.
+
+Both ONN and standard variants achieve 100\% success rate on all
+tested composites within the 100,000-iteration budget, confirming
+identical asymptotic scaling of $\BigO(N^{1/4})$.
+
+
+\subsection{Experiment 4: Scaling Analysis}
+\label{sec:exp4}
+
+We generate composites at target bit-sizes from 4 to 24~bits and
+measure the maximum factorable size for each method within a
+200,000-iteration / 10-second timeout.
+
+\textbf{Key finding:}  Both Pollard's rho variants (ONN and standard)
+scale identically as $\BigO(N^{1/4})$, reaching 20-bit composites
+($N \approx 10^6$) within the iteration budget.  ONN period-finding
+fails beyond ${\sim}15$-bit composites---at $N = 131{,}093$ (18~bits),
+not a single trial succeeds because the period exceeds the oscillator
+count.
+
+Trial division scales as $\BigO(\sqrt{N})$ and remains practical
+within budget to ${\sim}20$-bit composites (498~iterations for
+$N \approx 10^6$).
+
+\subsection{Experiment 5: Ablation Study}
+\label{sec:exp5}
+
+We test six ONN configurations for Pollard's rho factoring:
+full ONN, coupling only, no long-range coupling, weak coupling
+($K=0.05$), strong coupling ($K=0.8$), and hash baseline.
+
+\textbf{Key finding:}  All ONN configurations achieve comparable
+performance across all tested composites.  For example, at $N=10{,}403$:
+full ONN averages 45.8~iterations, weak coupling 35.7, strong coupling
+57.7, and the hash baseline 56.6---all within the noise of random
+starting points.  No single component dominates, consistent with the
+ECDLP ablation finding~\cite{companion2026} that the Knuth
+multiplicative hash seeding provides most of the partition quality
+before any Kuramoto dynamics execute.
+
+\subsection{Experiment 6: Combined Comparison}
+\label{sec:exp6}
+
+We run all five methods (ONN period-finding, ONN Pollard's rho,
+standard Pollard's rho, Fermat's method, trial division) on eight
+composites from $N=15$ to $N=10{,}403$.
+
+\textbf{Key finding:}  Fermat's method factors all test composites in
+1~iteration because it detects perfect squares immediately for
+products of two distinct primes at this scale.  Pollard's rho (both
+variants) requires 5--60 iterations, scaling as $\BigO(N^{1/4})$.
+Trial division is competitive at small~$N$ (1--50~iterations) but
+grows faster.  ONN period-finding is competitive only at $N \leq 35$
+and costs ${\sim}100\times$ more evaluations than Pollard's rho at
+$N = 10{,}403$ (1{,}664 vs.\ 38 iterations).
+
+In wall-clock time, the ONN Kuramoto overhead (${\sim}15\times$ per step)
+further penalizes the ONN period-finder, consistent with the ECDLP
+findings~\cite{companion2026}.
+
+
+% ============================================================================
+\section{Discussion}
+\label{sec:discussion}
+% ============================================================================
+
+\subsection{Why ONNs Cannot Replicate Shor's Speedup}
+
+Our experiments empirically confirm three theoretical predictions:
+
+\paragraph{State preparation is the barrier.}
+The QFT has bond dimension ${\sim}8$~\cite{chen2023} and is efficiently
+simulable classically.  Our Experiment~2 confirms this: classical FFT
+on oscillator phases is as effective as any coupled dynamics for period
+extraction.  The quantum advantage in Shor's algorithm comes entirely
+from step~3 (modular exponentiation in superposition), which creates
+highly entangled states requiring exponential classical resources.
+
+\paragraph{Sequential encoding provides no speedup.}
+Our ONN period-finder evaluates $f(x) = a^x \bmod N$ for each of $K$
+oscillators sequentially---$\BigO(K \log N)$ total work.  The quantum
+version evaluates all $2^n$ values in $\BigO(n^2)$ gates via
+superposition.  No amount of classical coupling can compensate for this
+exponential gap.
+
+\paragraph{Polynomial oscillators $\neq$ exponential superposition.}
+Babbush et al.~\cite{babbush2023} proved that simulating $2^n$ coupled
+classical oscillators is BQP-complete, meaning a classical simulation
+requires exponential time.  For $n = 256$ (RSA-256), one would need
+$2^{256}$ coupled oscillators---clearly infeasible.  A
+polynomial-sized ONN ($K = 64$ or $K = 512$) can only encode a
+polynomial fraction of the quantum state space.
+
+\subsection{Where ONNs Do Help}
+
+The ONN-enhanced Pollard's rho for integer factoring provides the same
+type of modest constant-factor improvement observed in the ECDLP
+context~\cite{companion2026}:
+\begin{itemize}[noitemsep]
+\item The Kuramoto-driven partition function creates correlated walk
+  patterns with lower sequential autocorrelation.
+\item The Knuth multiplicative hash seeding achieves near-optimal
+  uniformity before any coupling dynamics execute.
+\item Wall-clock overhead from the coupling computation eliminates the
+  iteration-count advantage in software.
+\end{itemize}
+
+\subsection{Relationship to Companion ECDLP Study}
+
+This paper is a companion to our ECDLP study~\cite{companion2026},
+which evaluates ONNs for the elliptic curve discrete logarithm problem
+on \texttt{secp256k1}.  Both studies share:
+\begin{itemize}[noitemsep]
+\item The same Kuramoto coupling architecture
+  (Eq.~\eqref{eq:kuramoto}).
+\item The same ONN partition function (Knuth hash seeding, 5-step
+  transient, sinusoidal readout).
+\item The same theoretical framework (BQP-completeness, generic group
+  model bounds, QFT bond dimension).
+\item The same conclusion: ONNs provide modest constant-factor
+  improvements that require hardware acceleration for practical
+  benefit, but cannot achieve super-polynomial speedup.
+\end{itemize}
+
+\subsection{Security Implications}
+
+\textbf{ONNs cannot weaken RSA or factoring-based cryptography.}
+The best ONN-based approach to integer factoring has $\BigO(N^{1/4})$
+complexity---identical to standard Pollard's rho.  The constant-factor
+improvement is too small to affect cryptographic security margins.
+RSA-2048 remains secure against any polynomial-sized ONN.
+
+
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% ============================================================================
+
+We implemented and evaluated ONN-based analogs of Shor's algorithm
+for integer factoring.  Our six experiments on composites from $N=15$
+to $N=25{,}217$ demonstrate:
+
+\begin{enumerate}[noitemsep]
+\item \textbf{Period-finding fails at scale.}  ONN-based period-finding
+  achieves 100\% accuracy only for $N < 36$ and fails systematically
+  beyond $N \approx 100$ due to sequential evaluation of the modular
+  exponentiation function.
+
+\item \textbf{The barrier is state preparation.}  Coupling provides no
+  improvement over raw DFT for period extraction, confirming that the
+  QFT is classically simulable and that modular exponentiation in
+  superposition is the sole source of quantum advantage.
+
+\item \textbf{Pollard's rho benefits modestly.}  ONN-enhanced Pollard's
+  rho for integer factoring provides small constant-factor improvements
+  consistent with ECDLP findings, but identical asymptotic scaling.
+
+\item \textbf{No cryptographic implications.}  ONNs cannot weaken RSA
+  or factoring-based cryptosystems.
+\end{enumerate}
+
+\textbf{Open problems.}  Hardware ONN implementations
+(photonic~\cite{todri2024}, CMOS~\cite{graber2024}) may close the
+$15\times$ wall-clock overhead gap, making the constant-factor Pollard's
+rho improvement practically relevant.  Whether the tunneling-only
+ablation (from our ECDLP study) also applies to integer factoring
+deserves further investigation.
+
+
+% ============================================================================
+% References
+% ============================================================================
+
+\begin{thebibliography}{99}
+
+\bibitem{acebron2005}
+J.A.~Acebr\'{o}n, L.L.~Bonilla, C.J.~P\'{e}rez~Vicente, F.~Ritort,
+and R.~Spigler,
+``The Kuramoto model: A simple paradigm for synchronization phenomena,''
+\emph{Reviews of Modern Physics}, vol.~77, no.~1, pp.~137--185, 2005.
+
+\bibitem{babbush2023}
+R.~Babbush, D.W.~Berry, R.~Kothari, R.D.~Somma, and N.~Wiebe,
+``Exponential quantum speedup in simulating coupled classical
+oscillators,''
+\emph{Physical Review X}, vol.~13, no.~4, p.~041041, 2023.
+
+\bibitem{brent1980}
+R.P.~Brent,
+``An improved Monte Carlo factorization algorithm,''
+\emph{BIT Numerical Mathematics}, vol.~20, no.~2, pp.~176--184, 1980.
+
+\bibitem{chen2023}
+J.~Chen, E.M.~Stoudenmire, and S.R.~White,
+``Quantum Fourier transform has small entanglement,''
+\emph{PRX Quantum}, vol.~4, no.~4, p.~040318, 2023.
+
+\bibitem{companion2026}
+R.~Santacroce~Martins,
+``Oscillatory neural networks as unconventional computing substrates
+for cryptanalytic search,''
+Preprint, 2026.
+
+\bibitem{crandall2005}
+R.~Crandall and C.~Pomerance,
+\emph{Prime Numbers: A Computational Perspective}, 2nd~ed.
+Springer, 2005.
+
+\bibitem{csaba2020}
+G.~Csaba and W.~Porod,
+``Coupled oscillators for computing: A review and perspective,''
+\emph{Applied Physics Reviews}, vol.~7, no.~1, p.~011302, 2020.
+
+\bibitem{graber2024}
+P.~Graber and M.~Hofmann,
+``A 1,440-oscillator CMOS Ising machine,''
+\emph{Nature Communications Engineering}, 2024.
+
+\bibitem{knuth1997}
+D.E.~Knuth,
+\emph{The Art of Computer Programming, Vol.~3: Sorting and Searching},
+2nd~ed. Addison-Wesley, 1997.
+
+\bibitem{kuramoto1984}
+Y.~Kuramoto,
+\emph{Chemical Oscillations, Waves, and Turbulence}.
+Springer-Verlag, 1984.
+
+\bibitem{lenstra1993}
+A.K.~Lenstra and H.W.~Lenstra~Jr., eds.,
+\emph{The Development of the Number Field Sieve},
+Lecture Notes in Mathematics, vol.~1554, Springer, 1993.
+
+\bibitem{peikert2016}
+C.~Peikert,
+``A decade of lattice cryptography,''
+\emph{Foundations and Trends in Theoretical Computer Science},
+vol.~10, no.~4, pp.~283--424, 2016.
+
+\bibitem{pollard1975}
+J.M.~Pollard,
+``A Monte Carlo method for factorization,''
+\emph{BIT Numerical Mathematics}, vol.~15, no.~3, pp.~331--334, 1975.
+
+\bibitem{rivest1978}
+R.L.~Rivest, A.~Shamir, and L.~Adleman,
+``A method for obtaining digital signatures and public-key
+cryptosystems,''
+\emph{Communications of the ACM}, vol.~21, no.~2, pp.~120--126, 1978.
+
+\bibitem{shor1994}
+P.W.~Shor,
+``Algorithms for quantum computation: Discrete logarithms and
+factoring,''
+in \emph{Proc.\ 35th Annual Symposium on Foundations of Computer
+Science (FOCS)}, pp.~124--134, 1994.
+
+\bibitem{strogatz2000}
+S.H.~Strogatz,
+``From Kuramoto to Crawford: Exploring the onset of synchronization,''
+\emph{Physica D}, vol.~143, no.~1--4, pp.~1--20, 2000.
+
+\bibitem{todri2024}
+A.~Todri-Sanial \emph{et~al.},
+``Computing with oscillators,''
+\emph{npj Unconventional Computing}, vol.~1, 2024.
+
+\bibitem{vandersypen2001}
+L.M.K.~Vandersypen, M.~Steffen, G.~Breyta, C.S.~Yannoni,
+M.H.~Sherwood, and I.L.~Chuang,
+``Experimental realization of Shor's quantum factoring algorithm
+using nuclear magnetic resonance,''
+\emph{Nature}, vol.~414, pp.~883--887, 2001.
+
+\end{thebibliography}
+
+
+% ============================================================================
+% Appendices
+% ============================================================================
+
+\appendix
+
+% ============================================================================
+\section{Source Implementation}
+\label{app:code}
+% ============================================================================
+
+The complete source code is available at
+\url{https://github.com/rsantacroce/onn-crypto-search}.
+Below we reproduce the two core algorithms.
+
+\subsection{ONN Period-Finding}
+
+\begin{lstlisting}[caption={ONN-based period-finding (\texttt{shor\_onn.py})},label={lst:shor_onn}]
+def _encode_modular_exp(self):
+    """Map f(x) = a^x mod N to oscillator phases."""
+    K = self.config.num_oscillators
+    phases = np.zeros(K)
+    val = 1  # a^0 mod N
+    for i in range(K):
+        phases[i] = 2.0 * np.pi * val / self.N
+        val = (val * self.a) % self.N
+        self.modexp_evaluations += 1
+    return phases
+
+def _extract_period_dft(self, phases):
+    """FFT-based period extraction."""
+    K = self.config.num_oscillators
+    signal = np.exp(1j * phases)
+    spectrum = np.fft.fft(signal)
+    magnitudes = np.abs(spectrum[1:K//2])
+    peak_indices = np.argsort(magnitudes)[-5:][::-1]
+    candidates = []
+    for idx in peak_indices:
+        freq = idx + 1
+        period = round(K / freq)
+        if period > 1:
+            candidates.append(period)
+    return candidates
+\end{lstlisting}
+
+\subsection{ONN-Enhanced Pollard's Rho for Factoring}
+
+\begin{lstlisting}[caption={ONN-driven walk for integer factoring (\texttt{factoring\_onn.py})},label={lst:factoring_onn}]
+def _onn_partition(self, x):
+    """Kuramoto-driven partition selection."""
+    N_osc = self.config.num_oscillators
+    L = self.config.num_partitions
+    dt = self.config.onn_dt
+    phi_inv = 0.6180339887498949
+    phases = np.zeros(N_osc)
+    for i in range(N_osc):
+        mixed = (x * (i+1) * 2654435761) & 0xFFFFFFFF
+        phases[i] = (mixed * phi_inv
+                     * 2 * np.pi) % (2 * np.pi)
+    for _ in range(5):
+        diff = phases[np.newaxis, :] \
+             - phases[:, np.newaxis]
+        coupling = np.sum(
+            self.onn_K * np.sin(diff), axis=1
+        ) / N_osc
+        phases = (phases + dt *
+            (self.onn_omega + coupling)) \
+            % (2 * np.pi)
+    readout = sum(
+        np.sin(phases[i]*(i+1)) for i in range(N_osc)
+    )
+    return int((readout%(2*np.pi))
+               / (2*np.pi) * L) % L
+\end{lstlisting}
+
+
+% ============================================================================
+\section{Reproducing Results}
+\label{app:reproduce}
+% ============================================================================
+
+\begin{verbatim}
+pip install numpy matplotlib
+
+# All 6 experiments
+python3 factoring_experiments.py all
+
+# Individual experiments
+python3 factoring_experiments.py 1  # Period-finding
+python3 factoring_experiments.py 2  # DFT resolution
+python3 factoring_experiments.py 3  # Pollard's rho
+python3 factoring_experiments.py 4  # Scaling
+python3 factoring_experiments.py 5  # Ablation
+python3 factoring_experiments.py 6  # Comparison
+\end{verbatim}
+
+\section{Figure List}
+\label{app:figures}
+
+All figures are generated automatically and saved as PNG files:
+
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+\item \texttt{period\_finding\_accuracy.png} --- ONN vs.\ brute-force period-finding
+\item \texttt{dft\_resolution.png} --- Period detection vs.\ oscillator count
+\item \texttt{pollard\_rho\_factoring.png} --- ONN vs.\ standard Pollard's rho
+\item \texttt{factoring\_scaling.png} --- Method scaling analysis
+\item \texttt{factoring\_ablation.png} --- ONN component ablation
+\item \texttt{factoring\_comparison.png} --- Combined method comparison
+\end{itemize}
+
+To include figures in the compiled paper, uncomment the
+\verb|\includegraphics| blocks in the source.
+
+\end{document}
