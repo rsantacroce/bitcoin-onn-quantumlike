@@ -93,36 +93,44 @@
   \maketitle
   \begin{@twocolumnfalse}
   \begin{abstract}
-  We investigate oscillatory neural networks (ONNs) as unconventional
-  computing substrates for the Elliptic Curve Discrete Logarithm Problem
-  (ECDLP) on the \secp{} curve. We implement and evaluate three ONN
-  architectures: (1)~a quantum-like ONN with phase superposition,
-  Kuramoto coupling~\cite{kuramoto1984}, tunneling, and amplitude
-  amplification; (2)~an oscillator-based Ising machine using simulated
+  We evaluate whether oscillatory neural networks (ONNs)---coupled
+  phase oscillators governed by the Kuramoto
+  model~\cite{kuramoto1984}---can weaken elliptic curve cryptography.
+  \textbf{They cannot.} Across sixteen experiments on the \secp{} curve,
+  we find that no ONN architecture achieves super-polynomial speedup
+  for the Elliptic Curve Discrete Logarithm Problem (ECDLP): the
+  best-case security reduction is ${\sim}1.3$--$2.8$ bits out of
+  ${\sim}128$, which is \emph{cryptographically negligible}. The
+  $\Omega(\sqrt{p})$ generic group model bound~\cite{shoup1997}
+  and the BQP-completeness of coupled oscillator
+  simulation~\cite{babbush2023} jointly preclude any polynomial-resource
+  ONN from replicating Shor's exponential advantage.
+
+  Within these theoretical limits, however, we demonstrate that ONN
+  dynamics \emph{do} improve the constant factor hidden within
+  Pollard's rho~\cite{pollard1978}. We implement three architectures:
+  (1)~a quantum-like ONN with tunneling and amplitude amplification;
+  (2)~an oscillator-based Ising machine using simulated
   bifurcation~\cite{goto2019} with adaptive Hamiltonian
-  learning~\cite{katzgraber2025}; and (3)~a hybrid Pollard's rho
-  solver~\cite{pollard1978} with an ONN-driven random walk function.
+  learning~\cite{katzgraber2025}; and (3)~a hybrid Pollard's rho solver
+  with an ONN-driven walk function. At group orders
+  $n = 10^3$--$10^4$, the ONN walk achieves $2.4$--$6.8\times$ fewer
+  group operations than hash-based walks, with an $L$-factor of
+  ${\sim}2.0$ approaching the theoretical optimum of
+  ${\sim}1.25$~\cite{teske2001}.
 
-  Across sixteen experiments on small elliptic curves
-  ($n = 10^3$--$10^4$): the quantum-like ONN achieves $7$--$16\times$
-  speedup over random search at $12$--$16$ bit key sizes but does not
-  scale, exhibiting an empirical exponent of $\BigO(2^{0.7b})$ between
-  random search (exponent $1.0$) and the birthday
-  bound~\cite{shoup1997} (exponent $0.5$). The ONN-driven Pollard's rho
-  walk achieves $2.4$--$6.8\times$ fewer group operations than a
-  hash-based walk, with $L \approx 2.0$ approaching the theoretical
-  optimum of ${\sim}1.25$~\cite{teske2001}.
-
-  An Energy-Delay Product analysis projects that CMOS ONN
-  ASICs~\cite{chou2019, moy2022} would deliver
-  ${\sim}1{,}058\times$ wall-clock speedup over CPU hash walks, with
-  photonic implementations~\cite{honjo2021} reaching
-  ${\sim}10{,}583\times$. Ablation analysis reveals tunneling as the
-  dominant mechanism (90\% success alone vs.\ 80\% for the full system),
-  and phase coherence tracking~\cite{strogatz2000} confirms the ONN
-  operates as a structured noise source rather than a convergent
-  optimizer. We identify nine open research problems arising from these
-  observations and provide the complete source implementation.
+  Key findings: (i)~ablation analysis isolates tunneling as the dominant
+  mechanism (90\% success alone vs.\ 80\% for the full system), with
+  decoherence being counterproductive---revealing destructive
+  interference between quantum-inspired features;
+  (ii)~phase coherence tracking~\cite{strogatz2000} shows the ONN
+  operates as a \emph{structured noise source} ($r < 0.35$), not a
+  convergent optimizer; (iii)~an Energy-Delay Product analysis projects
+  that CMOS ONN ASICs~\cite{chou2019, moy2022} would deliver
+  ${\sim}1{,}058\times$ wall-clock speedup, with photonic
+  implementations~\cite{honjo2021} reaching ${\sim}10{,}583\times$.
+  We provide the complete source implementation and identify nine
+  open research problems.
 
   \medskip
   \noindent\textbf{Keywords:} oscillatory neural networks, ECDLP,
