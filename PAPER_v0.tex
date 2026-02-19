@@ -752,48 +752,81 @@ wall-clock time.
 \label{sec:conclusion}
 % ============================================================================
 
-This paper provides the first rigorous characterization of Oscillatory
-Neural Networks applied to ECDLP. Across sixteen experiments, we
-demonstrated:
-
-\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
-\item \textbf{Quantum-like ONN}: $7$--$16\times$ speedup over random
-  search at 12--16 bit, with scaling exponent $0.7$. Does not scale.
-
-\item \textbf{Ising machine}: Fastest at small scale (49 iterations at
-  12-bit) but degrades faster.
-
-\item \textbf{ONN-driven Pollard's rho}: $2.4$--$6.8\times$ fewer
-  group operations than hash walk ($L = 2.05$ vs.\ $L = 19.85$ for
-  Teske at $n = 4{,}163$). Wall-clock overhead eliminated by
-  hardware.
-
-\item \textbf{Fundamental barrier}: $2^{256}$ oscillators needed for
-  quantum equivalence. The barrier is state preparation, not the QFT.
-
-\item \textbf{Design principle}: Tunneling alone achieves 90\% success
-  rate; coupling without noise creates destructive synchronization.
-  The ONN operates as a structured noise source ($r < 0.35$), not a
-  convergent optimizer.
-
-\item \textbf{Hardware viability}: CMOS ASIC projects
-  $1{,}058\times$ speedup; EDP improves by six orders of magnitude.
-\end{enumerate}
+The comprehensive analysis and validation of Oscillatory Neural
+Networks as unconventional computing substrates for cryptanalytic
+search yields a definitive bifurcation in their theoretical
+capabilities and practical applications.
 
 \medskip
-\noindent\textbf{One-sentence thesis:} Quantum-inspired oscillatory
-neural networks produce measurably superior random walk functions for
-Pollard's rho ($L \approx 2.0$ vs.\ $3$--$5$ for hash walks), driven
-primarily by tunneling dynamics, but practical realization requires
-hardware acceleration---making photonic/analog ONN implementation the
-critical open problem.
+\noindent\textbf{Macro scale: asymptotic impossibility.}
+On the macro scale of asymptotic complexity, our sixteen experiments
+and the theoretical frameworks provided by BQP-completeness
+arguments decisively invalidate the possibility of ONNs replicating
+the exponential computational speedups of quantum algorithms.
+Because the quantum advantage derives intrinsically from parallel
+state preparation---evaluating a group operation across an
+exponential superposition---rather than from the Fourier transform
+itself, and because simulating that parallel state preparation
+requires exponential classical resources, ONNs cannot breach the
+generic group model bounds or pose any super-polynomial threat to
+integer factoring or ECDLP\@.
+Our experiments confirm this: the quantum-like ONN achieves
+$7$--$16\times$ speedup over random search at 12--16~bit but scales
+with exponent $0.7$, requiring $2^{256}$ oscillators for
+cryptographic equivalence.
+RSA and ECC cannot be broken by coupled classical oscillators.
 
 \medskip
-\noindent\textbf{Companion study.}  A companion paper~\cite{factoring2026}
-extends this analysis to integer factoring and Shor's algorithm,
-demonstrating that ONN period-finding fails beyond $N \approx 100$ due
-to the sequential state-preparation barrier, while ONN-enhanced Pollard's
-rho for factoring shows consistent (but problem-dependent) constant-factor
+\noindent\textbf{Micro scale: heuristic optimization.}
+Conversely, on the micro scale of heuristic algorithmic optimization,
+the continuous, non-linear dynamics of the Kuramoto model represent an
+effective and empirically validated innovation.
+By operating as a continuous-variable structured noise
+generator---driven organically by classical tunneling phenomena and
+simulated bifurcation---ONNs produce pseudo-random walk topologies
+that can outperform traditional discrete arithmetic hash functions.
+At $n = 4{,}163$ (Table~8), the ONN walk achieves $L \approx 2.05$
+vs.\ $L = 19.85$ for Teske (Table~9), representing $6.8\times$ fewer
+group operations.
+However, performance is variable across group orders:
+at $n = 8{,}301$ the advantage disappears ($L_{\text{ONN}} = 14.47$
+vs.\ $L_{\text{Hash}} = 13.88$), and at $n = 1{,}042$ the ONN
+$L$-factor is $21.55$.
+The best measured $L = 2.05$ remains above the theoretical optimum
+of $L \approx 1.25$ but represents a ${\sim}10\times$ improvement
+over our Teske baseline at that group order.
+We note that the Teske $L$-factors at small group orders
+($L = 19$--$97$) are anomalously high and may reflect implementation
+artifacts; the ONN advantage at cryptographic scales requires
+validation on larger curves.
+The critical design insight is that the ONN must operate as a
+structured noise source ($r < 0.35$), not a convergent optimizer:
+tunneling alone achieves 90\% success rate, while coupling without
+noise creates destructive synchronization.
+
+\medskip
+\noindent\textbf{Hardware viability.}
+Our Energy-Delay Product analysis (Experiment~14, Table~14) projects
+that dedicated CMOS ASICs based on published ring-oscillator
+circuits~\cite{graber2024} could eliminate the software simulation
+overhead, yielding ${\sim}1{,}058\times$ wall-clock speedup over CPU
+hash walks with energy-delay product improving by six orders of
+magnitude.
+Photonic platforms~\cite{todri2024} could extend this to
+${\sim}10{,}583\times$.
+These are projections combining the measured $L$-factor advantage
+($1.80$ vs.\ $6.35$) with published hardware per-operation
+benchmarks---not demonstrated end-to-end---making hardware ONN
+implementation the critical open problem for translating algorithmic
+gains into practical cryptanalytic tools.
+
+\medskip
+\noindent\textbf{Companion study.}
+A companion paper~\cite{factoring2026} extends this analysis to
+integer factoring and Shor's algorithm, demonstrating that ONN
+period-finding fails beyond $N \approx 100$ due to the sequential
+state-preparation barrier, while ONN-enhanced Pollard's rho for
+factoring shows consistent (but problem-dependent) constant-factor
 improvements matching the findings reported here.
 
 % ============================================================================

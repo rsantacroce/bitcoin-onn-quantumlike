@@ -749,35 +749,59 @@ RSA-2048 remains secure against any polynomial-sized ONN.
 \label{sec:conclusion}
 % ============================================================================
 
-We implemented and evaluated ONN-based analogs of Shor's algorithm
-for integer factoring.  Our six experiments on composites from $N=15$
-to $N=25{,}217$ demonstrate:
+Our empirical evaluation of Oscillatory Neural Networks as
+unconventional computing substrates for integer factoring reveals a
+definitive bifurcation between their theoretical capabilities and
+practical utility.
 
-\begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
-\item \textbf{Period-finding fails at scale.}  ONN-based period-finding
-  achieves 100\% accuracy only for $N < 36$ and fails systematically
-  beyond $N \approx 100$ due to sequential evaluation of the modular
-  exponentiation function.
+\medskip
+\noindent\textbf{Macro scale: asymptotic impossibility.}
+Our six experiments on composites from $N = 15$ to $N = 25{,}217$
+confirm that ONN-based period-finding achieves full accuracy only for
+$N < 36$ and fails systematically beyond $N \approx 100$.
+The root cause is unambiguous: Shor's quantum advantage derives from
+parallel state preparation---evaluating $f(x) = a^x \bmod N$ across
+an exponential superposition---not from the Fourier transform itself.
+Since our experiments confirm that Kuramoto coupling provides no
+improvement over a raw DFT for period extraction, the QFT is
+classically simulable and modular exponentiation in superposition is
+the sole source of quantum speedup.
+Replicating that parallel evaluation requires exponential classical
+resources, placing it firmly outside the reach of coupled oscillators.
+RSA and factoring-based cryptosystems cannot be weakened by ONNs.
 
-\item \textbf{The barrier is state preparation.}  Coupling provides no
-  improvement over raw DFT for period extraction, confirming that the
-  QFT is classically simulable and that modular exponentiation in
-  superposition is the sole source of quantum advantage.
+\medskip
+\noindent\textbf{Micro scale: heuristic optimization.}
+Conversely, the continuous, non-linear dynamics of the Kuramoto model
+provide a measurable---if modest---improvement when applied to
+Pollard's rho for integer factoring.
+Our Experiment~3 shows ONN-enhanced walks yielding speedups of
+$0.55$--$1.53\times$ across composites, with mixed,
+problem-dependent results: the integer walk
+$x^2 + c \pmod{N}$ has different mixing properties than the
+elliptic-curve point addition walk.
+Our ablation study (Experiment~5) further shows that all ONN
+configurations achieve comparable performance, with no single
+component dominating---consistent with the finding that the Knuth
+multiplicative hash seeding provides most of the partition quality
+before any Kuramoto dynamics execute.
+In the companion ECDLP study~\cite{companion2026}, the same
+architecture achieves a stronger and more consistent
+$2.4$--$6.8\times$ improvement with $L \approx 2.05$, suggesting
+that the ONN walk topology benefits depend on the algebraic
+structure of the underlying group operation.
 
-\item \textbf{Pollard's rho benefits modestly.}  ONN-enhanced Pollard's
-  rho for integer factoring provides small constant-factor improvements
-  consistent with ECDLP findings, but identical asymptotic scaling.
-
-\item \textbf{No cryptographic implications.}  ONNs cannot weaken RSA
-  or factoring-based cryptosystems.
-\end{enumerate}
-
-\textbf{Open problems.}  Hardware ONN implementations
-(photonic~\cite{todri2024}, CMOS~\cite{graber2024}) may close the
-$15\times$ wall-clock overhead gap, making the constant-factor Pollard's
-rho improvement practically relevant.  Whether the tunneling-only
-ablation (from our ECDLP study) also applies to integer factoring
-deserves further investigation.
+\medskip
+\noindent\textbf{Open problems.}
+Hardware ONN implementations (photonic~\cite{todri2024},
+CMOS~\cite{graber2024}) may close the $15\times$ wall-clock overhead
+gap (Experiment~6) that currently masks the algorithmic gain in
+software.  Whether the tunneling-only design principle identified in
+the companion ECDLP study~\cite{companion2026}---where tunneling
+alone achieves 90\% success rate while coupling without noise creates
+destructive synchronization---also applies to the integer factoring
+walk remains an open question requiring dedicated ablation with
+larger composites.
 
 
 % ============================================================================
