@@ -64,7 +64,7 @@ for i, (N, p, q) in enumerate(COMPOSITES):
             total_evals += 1
             successes += 1
             continue
-        pf = ShorONNPeriodFinder(N, a, cfg_pf)
+        pf = ShorONNPeriodFinder(a, N, cfg_pf)
         factors = pf.factor()
         total_evals += pf.modexp_evaluations
         if factors and len(factors) == 2:
